@@ -40,6 +40,7 @@ import (
 
 const (
 	containerName = "agent"
+	gateName      = "start-gate"
 	workspace     = "workspace"
 	workspaceDir  = "/workspace"
 	// PolicyFile holds the sites that the NetworkPolicy of the agent permits.
@@ -56,6 +57,9 @@ type Driver struct {
 	Workload string
 	// RuntimeClassName names a sandboxed container runtime, such as gVisor or Kata. Empty means the default runtime.
 	RuntimeClassName string
+	// GateImage holds boxlet. When it is set, the agent starts only after the cluster enforces the
+	// NetworkPolicy of the pod.
+	GateImage string
 	// Resolve returns the addresses of a host. A NetworkPolicy knows addresses, not names.
 	Resolve func(ctx context.Context, host string) ([]string, error)
 }
@@ -63,8 +67,8 @@ type Driver struct {
 var _ driver.PodDriver = &Driver{}
 
 // FromClass returns the driver of a SandboxClass.
-func FromClass(settings *agentsv1alpha1.KubernetesSettings) *Driver {
-	d := &Driver{Workload: driver.WorkloadStatefulSet, Resolve: net.DefaultResolver.LookupHost}
+func FromClass(settings *agentsv1alpha1.KubernetesSettings, gateImage string) *Driver {
+	d := &Driver{GateImage: gateImage, Workload: driver.WorkloadStatefulSet, Resolve: net.DefaultResolver.LookupHost}
 	if settings != nil {
 		d.RuntimeClassName = settings.RuntimeClassName
 		if settings.Workload == agentsv1alpha1.WorkloadSandbox {
@@ -183,6 +187,14 @@ func (d *Driver) Plan(agent *agentsv1alpha1.Agent, policy driver.Policy, configM
 	}
 	if d.RuntimeClassName != "" {
 		pod.RuntimeClassName = &d.RuntimeClassName
+	}
+	if d.GateImage != "" {
+		pod.InitContainers = []corev1.Container{{
+			Name:            gateName,
+			Image:           d.GateImage,
+			Command:         []string{"/opt/box/boxlet", "wait-closed"},
+			SecurityContext: pod.Containers[0].SecurityContext,
+		}}
 	}
 	var claims []corev1.PersistentVolumeClaim
 	if spec.Workspace == nil || spec.Workspace.Ephemeral {

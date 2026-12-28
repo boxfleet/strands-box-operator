@@ -111,7 +111,7 @@ var _ = BeforeSuite(func() {
 	Expect(boxes.SetupWithManager(mgr)).To(Succeed())
 	Expect((&BoxTestReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Boxes: boxes, Driver: boxDriver, Evidence: evidenceFake}).
 		SetupWithManager(mgr)).To(Succeed())
-	registry := &drivers.Registry{BoxFetch: fetchFake, Remote: func(*agentsv1alpha1.SandboxClass) (driver.RemoteDriver, error) {
+	registry := &drivers.Registry{GateImage: testRuntimeImage, BoxFetch: fetchFake, Remote: func(*agentsv1alpha1.SandboxClass) (driver.RemoteDriver, error) {
 		return hosted, nil
 	}}
 	Expect((&AgentReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Drivers: registry}).SetupWithManager(mgr)).To(Succeed())

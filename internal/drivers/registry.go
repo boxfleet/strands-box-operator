@@ -43,6 +43,8 @@ type entry struct {
 type Registry struct {
 	// BoxFetch reads the records of Strands Box in place of HTTP. Tests set it.
 	BoxFetch boxdriver.RecordsFetcher
+	// GateImage holds boxlet, for the start gate of the kubernetes driver.
+	GateImage string
 	// Secrets reads the token of a hosted sandbox service.
 	Secrets client.Reader
 	// Remote makes the driver of a hosted sandbox service in place of the real one. Tests set it.
@@ -89,7 +91,7 @@ func (r *Registry) build(class *agentsv1alpha1.SandboxClass) (driver.Driver, err
 		}
 		return made, nil
 	case agentsv1alpha1.DriverKubernetes:
-		return kubedriver.FromClass(class.Spec.Kubernetes), nil
+		return kubedriver.FromClass(class.Spec.Kubernetes, r.GateImage), nil
 	case agentsv1alpha1.DriverOpenShell:
 		return openshelldriver.FromClass(class.Spec.OpenShell)
 	case agentsv1alpha1.DriverModal:

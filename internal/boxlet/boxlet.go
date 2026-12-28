@@ -18,11 +18,14 @@ limitations under the License.
 package boxlet
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // The files of the Box build that the launcher needs beside it.
@@ -67,6 +70,30 @@ func Passwd(source, out string, uid, gid int, home string) error {
 		content += fmt.Sprintf("box:x:%d:%d:Box:%s:/sbin/nologin\n", uid, gid, home)
 	}
 	return os.WriteFile(out, []byte(content), 0o444)
+}
+
+// WaitClosed returns when the pod cannot open a connection to address for the time quiet. The
+// address is one that the NetworkPolicy of the pod does not permit and that answers when the
+// network is open. A cluster can start a pod before it enforces the policy of the pod, and a
+// cluster with no enforcement never closes the address: WaitClosed then fails after limit.
+func WaitClosed(address string, quiet, limit time.Duration) error {
+	return waitClosed(address, quiet, limit, 200*time.Millisecond)
+}
+
+func waitClosed(address string, quiet, limit, pause time.Duration) error {
+	end := time.Now().Add(limit)
+	closedSince := time.Now()
+	for time.Now().Before(end) {
+		conn, err := net.DialTimeout("tcp", address, 500*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			closedSince = time.Now().Add(pause)
+		} else if time.Since(closedSince) >= quiet {
+			return nil
+		}
+		time.Sleep(pause)
+	}
+	return errors.New("the cluster does not enforce the NetworkPolicy of this pod: " + address + " is open")
 }
 
 func copyFile(from, to string, mode os.FileMode) error {

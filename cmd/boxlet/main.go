@@ -18,6 +18,7 @@ limitations under the License.
 //
 //	boxlet install <dir>   copy the launcher, the Box helpers and boxlet into a shared volume
 //	boxlet passwd          write a passwd file that names the user of the pod
+//	boxlet wait-closed     wait until the cluster enforces the NetworkPolicy of the pod
 //	boxlet test-addresses  add the addresses of the fake sites of a test pod to its loopback interface
 //	boxlet test-run        run the launcher of a test pod between its fake sites, then serve the evidence
 //	boxlet attempts <json> make the attempts of a BoxTest, as the agent
@@ -27,7 +28,9 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"os"
+	"time"
 
 	"github.com/strands-agents/box/operator/internal/boxlet"
 	"github.com/strands-agents/box/operator/internal/boxtest"
@@ -35,7 +38,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: boxlet install|passwd|test-addresses|test-run|attempts")
+		fmt.Fprintln(os.Stderr, "usage: boxlet install|passwd|wait-closed|test-addresses|test-run|attempts")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -54,6 +57,16 @@ func main() {
 		home := fs.String("home", "", "the home of that user")
 		_ = fs.Parse(os.Args[2:])
 		exit(boxlet.Passwd(*source, *out, *uid, *gid, *home))
+	case "wait-closed":
+		fs := flag.NewFlagSet("wait-closed", flag.ExitOnError)
+		address := fs.String("address", "", "an address that the NetworkPolicy of the pod does not permit")
+		quiet := fs.Duration("quiet", 2*time.Second, "how long the address must stay closed")
+		limit := fs.Duration("limit", time.Minute, "when to stop")
+		_ = fs.Parse(os.Args[2:])
+		if *address == "" {
+			*address = net.JoinHostPort(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"))
+		}
+		exit(boxlet.WaitClosed(*address, *quiet, *limit))
 	case "test-addresses":
 		exit(boxtest.AddAddresses(os.Args[2:]))
 	case "test-run":

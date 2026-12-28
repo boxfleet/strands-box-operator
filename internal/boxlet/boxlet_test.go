@@ -17,9 +17,11 @@ limitations under the License.
 package boxlet
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestPasswd(t *testing.T) {
@@ -56,5 +58,28 @@ func TestPasswd(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(out); string(got) != "box:x:991:991:Box:/home/box:/sbin/nologin\n" {
 		t.Errorf("an image with no passwd file got %q", got)
+	}
+}
+
+func TestWaitClosed(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	pause := 10 * time.Millisecond
+	if err := waitClosed(address, 50*time.Millisecond, 300*time.Millisecond, pause); err == nil {
+		t.Error("an address that stays open must fail the wait")
+	}
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_ = listener.Close()
+	}()
+	start := time.Now()
+	if err := waitClosed(address, 50*time.Millisecond, 5*time.Second, pause); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(start); waited < 150*time.Millisecond {
+		t.Errorf("the wait ended %s after the start: before the address was closed for the full time", waited)
 	}
 }

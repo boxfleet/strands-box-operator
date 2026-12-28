@@ -106,7 +106,7 @@ var conformance = []struct {
 func sandboxes() map[string]driver.Driver {
 	return map[string]driver.Driver{
 		box:       boxdriver.New("example.com/runtime:test"),
-		kube:      kubedriver.FromClass(nil),
+		kube:      kubedriver.FromClass(nil, ""),
 		openshell: &openshelldriver.Driver{},
 		modal:     &modaldriver.Driver{},
 	}

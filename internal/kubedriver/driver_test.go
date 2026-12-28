@@ -19,6 +19,7 @@ package kubedriver
 import (
 	"context"
 	"net"
+	"slices"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,7 +29,7 @@ import (
 )
 
 func TestPlan(t *testing.T) {
-	d := FromClass(&agentsv1alpha1.KubernetesSettings{Workload: agentsv1alpha1.WorkloadSandbox, RuntimeClassName: "gvisor"})
+	d := FromClass(&agentsv1alpha1.KubernetesSettings{Workload: agentsv1alpha1.WorkloadSandbox, RuntimeClassName: "gvisor"}, "example.com/runtime:1")
 	d.Resolve = func(_ context.Context, host string) ([]string, error) {
 		if host == "gone.example" {
 			return nil, &net.DNSError{IsNotFound: true}
@@ -59,6 +60,10 @@ func TestPlan(t *testing.T) {
 	}
 	if len(blocks) != 2 || blocks[0] != "2001:db8::7/128" || blocks[1] != "203.0.113.7/32" {
 		t.Errorf("addresses = %v", blocks)
+	}
+	gate := plan.Pod.InitContainers
+	if len(gate) != 1 || gate[0].Image != "example.com/runtime:1" || !slices.Contains(gate[0].Command, "wait-closed") {
+		t.Errorf("the agent must start after the cluster enforces the NetworkPolicy: %+v", gate)
 	}
 	container := plan.Pod.Containers[0].SecurityContext
 	if *container.AllowPrivilegeEscalation || *container.Privileged || !*plan.Pod.SecurityContext.RunAsNonRoot {

@@ -271,7 +271,7 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "boxpolicy")
 		os.Exit(1)
 	}
-	registry := &drivers.Registry{Secrets: mgr.GetAPIReader()}
+	registry := &drivers.Registry{Secrets: mgr.GetAPIReader(), GateImage: runtimeImage}
 	if err := (&controller.AgentReconciler{
 		Client:  mgr.GetClient(),
 		Scheme:  mgr.GetScheme(),

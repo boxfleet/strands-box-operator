@@ -6,6 +6,10 @@ resources:
 - bases/box.strandsagents.com_boxpolicies.yaml
 - bases/box.strandsagents.com_boxreports.yaml
 - bases/box.strandsagents.com_boxtests.yaml
+- bases/agents.boxfleet.dev_agents.yaml
+- bases/agents.boxfleet.dev_agentpolicies.yaml
+- bases/agents.boxfleet.dev_agentreports.yaml
+- bases/agents.boxfleet.dev_sandboxclasses.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

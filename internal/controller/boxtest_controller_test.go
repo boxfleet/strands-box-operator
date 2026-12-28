@@ -32,6 +32,7 @@ import (
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
 	"github.com/strands-agents/box/operator/internal/boxtest"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
 const (
@@ -132,7 +133,7 @@ var _ = Describe("BoxTest controller", func() {
 		Expect(fence.Spec.PolicyTypes).To(ContainElement(networkingv1.PolicyTypeEgress))
 		Expect(fence.Spec.PodSelector.MatchLabels).To(Equal(map[string]string{BoxTestLabel: "attack"}))
 
-		Expect(statusOf(test)().PolicyDigest).To(Equal(boxconfig.Digest(configOf("real")[boxconfig.PolicyFile])))
+		Expect(statusOf(test)().PolicyDigest).To(Equal(driver.Digest(configOf("real")[boxconfig.PolicyFile])))
 		Expect(statusOf(test)().Policies).To(HaveLen(2))
 
 		fakeEvidence.Store(namespace+"/attack-control", &boxtest.Evidence{Tried: []int{0, 1, 2}, Through: []int{0, 1, 2}})

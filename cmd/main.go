@@ -42,10 +42,14 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
+	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
+	"github.com/strands-agents/box/operator/internal/boxdriver"
 	"github.com/strands-agents/box/operator/internal/controller"
+	"github.com/strands-agents/box/operator/internal/driver"
+	"github.com/strands-agents/box/operator/internal/drivers"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -59,6 +63,7 @@ func init() {
 
 	utilruntime.Must(boxv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(boxv1alpha2.AddToScheme(scheme))
+	utilruntime.Must(agentsv1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -74,7 +79,7 @@ func main() {
 	var enableHTTP2 bool
 	var tlsOpts []func(*tls.Config)
 	var runtimeImage, workloadMode, appArmorProfile string
-	flag.StringVar(&workloadMode, "workload-mode", controller.WorkloadStatefulSet,
+	flag.StringVar(&workloadMode, "workload-mode", driver.WorkloadStatefulSet,
 		"What runs each Box: statefulset, or sandbox for a Sandbox of Agent Sandbox (agents.x-k8s.io).")
 	telemetry := &boxconfig.Telemetry{Headers: map[string]string{}}
 	flag.StringVar(&telemetry.Endpoint, "telemetry-endpoint", os.Getenv("BOX_TELEMETRY_ENDPOINT"),
@@ -88,7 +93,7 @@ func main() {
 		telemetry.Headers[name] = value
 		return nil
 	})
-	flag.StringVar(&appArmorProfile, "apparmor-profile", controller.AppArmorUnconfined,
+	flag.StringVar(&appArmorProfile, "apparmor-profile", boxdriver.AppArmorUnconfined,
 		"The AppArmor profile of each Box container: Unconfined, RuntimeDefault or localhost/<name>.")
 	flag.StringVar(&runtimeImage, "runtime-image", os.Getenv("BOX_RUNTIME_IMAGE"),
 		"The image that holds Box Core and boxlet. Pin it by digest. Defaults to $BOX_RUNTIME_IMAGE.")
@@ -193,11 +198,11 @@ func main() {
 	}
 
 	// The cache holds only the objects that the operator created, in every watched kind.
-	if workloadMode != controller.WorkloadStatefulSet && workloadMode != controller.WorkloadSandbox {
+	if workloadMode != driver.WorkloadStatefulSet && workloadMode != driver.WorkloadSandbox {
 		setupLog.Error(nil, "The --workload-mode flag is not statefulset or sandbox", "value", workloadMode)
 		os.Exit(1)
 	}
-	appArmor, err := controller.ParseAppArmorProfile(appArmorProfile)
+	appArmor, err := boxdriver.ParseAppArmorProfile(appArmorProfile)
 	if err != nil {
 		setupLog.Error(err, "The --apparmor-profile flag is not valid")
 		os.Exit(1)
@@ -234,13 +239,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	boxDriver := boxdriver.New(runtimeImage)
+	boxDriver.AppArmor = appArmor
+	boxDriver.Telemetry = telemetry
+	boxDriver.Workload = workloadMode
 	boxes := &controller.BoxReconciler{
-		Client:       mgr.GetClient(),
-		Scheme:       mgr.GetScheme(),
-		RuntimeImage: runtimeImage,
-		WorkloadMode: workloadMode,
-		AppArmor:     appArmor,
-		Telemetry:    telemetry,
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
+		Driver:      boxDriver,
+		SandboxKind: workloadMode == driver.WorkloadSandbox,
 	}
 	if err := boxes.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "box")
@@ -250,6 +257,7 @@ func main() {
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 		Boxes:  boxes,
+		Driver: boxDriver,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "boxtest")
 		os.Exit(1)
@@ -259,6 +267,23 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "boxpolicy")
+		os.Exit(1)
+	}
+	registry := &drivers.Registry{}
+	if err := (&controller.AgentReconciler{
+		Client:  mgr.GetClient(),
+		Scheme:  mgr.GetScheme(),
+		Drivers: registry,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agent")
+		os.Exit(1)
+	}
+	if err := (&controller.AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agentpolicy")
+		os.Exit(1)
+	}
+	if err := (&controller.SandboxClassReconciler{Client: mgr.GetClient(), Drivers: registry}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "sandboxclass")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

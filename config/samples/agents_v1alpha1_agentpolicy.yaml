@@ -1,0 +1,19 @@
+apiVersion: agents.boxfleet.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: model-api
+spec:
+  # Every sandbox type reads the rules.
+  rules:
+    network:
+      allow:
+        - api.anthropic.com
+    files:
+      write:
+        - /workspace
+  # A sandbox type reads only the text of its own driver.
+  native:
+    - driver: strands-box
+      text: |
+        @id("shell_commands")
+        permit (principal, action == Box::Action::"shell:exec", resource);

@@ -23,19 +23,20 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
+	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
-func sampleBox() *boxv1alpha1.Box {
-	return &boxv1alpha1.Box{
+func sampleBox() *agentsv1alpha1.Agent {
+	return &agentsv1alpha1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: "agent-a"},
-		Spec: boxv1alpha1.BoxSpec{
+		Spec: agentsv1alpha1.AgentSpec{
 			Image:   "example/agent:1",
 			Command: []string{"/usr/bin/agent", "--say", `a "quoted" value`},
-			Env:     []boxv1alpha1.EnvVar{{Name: "LANG", Value: "C.UTF-8"}},
-			Filesystem: boxv1alpha1.FilesystemSpec{
-				Read: []boxv1alpha1.AbsolutePath{"/usr/lib/agent"},
-				Exec: []boxv1alpha1.AbsolutePath{"/usr/bin/sleep"},
+			Env:     []agentsv1alpha1.EnvVar{{Name: "LANG", Value: "C.UTF-8"}},
+			Filesystem: agentsv1alpha1.FilesystemSpec{
+				Read: []agentsv1alpha1.AbsolutePath{"/usr/lib/agent"},
+				Exec: []agentsv1alpha1.AbsolutePath{"/usr/bin/sleep"},
 			},
 		},
 	}
@@ -106,7 +107,7 @@ func TestRenderSendsRecordsToTheOperatorsTarget(t *testing.T) {
 func TestRenderRefusesGrantOnTrustedState(t *testing.T) {
 	for _, p := range []string{"/", "/opt/box", "/etc/box/policy.dw", "/var/lib", "/var/lib/box/state", "relative", "/a/../b"} {
 		box := sampleBox()
-		box.Spec.Filesystem.Write = []boxv1alpha1.AbsolutePath{boxv1alpha1.AbsolutePath(p)}
+		box.Spec.Filesystem.Write = []agentsv1alpha1.AbsolutePath{agentsv1alpha1.AbsolutePath(p)}
 		if _, err := Render(box, nil); err == nil {
 			t.Errorf("Render accepted a write grant on %q", p)
 		}
@@ -114,15 +115,15 @@ func TestRenderRefusesGrantOnTrustedState(t *testing.T) {
 }
 
 func TestCompose(t *testing.T) {
-	got := Compose([]PolicyPart{{Name: "own", Text: "permit(a);\n"}, {Name: "g1", Text: "forbid(b);"}, {Name: "g2", Text: "forbid(c);"}})
+	got := Compose([]driver.PolicyPart{{Name: "own", Text: "permit(a);\n"}, {Name: "g1", Text: "forbid(b);"}, {Name: "g2", Text: "forbid(c);"}})
 	want := "permit(a);\n\nforbid(b);\nforbid(c);"
 	if got != want {
 		t.Errorf("Compose = %q, want %q", got, want)
 	}
-	if Compose([]PolicyPart{{Text: "x"}}) != "x" {
+	if Compose([]driver.PolicyPart{{Text: "x"}}) != "x" {
 		t.Error("Compose changed a single part")
 	}
-	shared := Compose([]PolicyPart{
+	shared := Compose([]driver.PolicyPart{
 		{Name: "open", Text: `@id("a") permit(x); @id("a") permit(y);`},
 		{Name: "no-local", Text: `@id("a") forbid(x); @id("b") forbid(y);`},
 		{Name: "third", Text: `@id("a") forbid(z); @id("no_local__a") forbid(w);`},
@@ -133,8 +134,8 @@ func TestCompose(t *testing.T) {
 	if shared != wantShared {
 		t.Errorf("Compose with shared rule ids =\n%s\nwant\n%s", shared, wantShared)
 	}
-	if !strings.HasPrefix(Digest("x"), "sha256:2d71") {
-		t.Errorf("Digest = %s", Digest("x"))
+	if !strings.HasPrefix(driver.Digest("x"), "sha256:2d71") {
+		t.Errorf("Digest = %s", driver.Digest("x"))
 	}
 }
 
@@ -147,7 +148,7 @@ func TestCoreName(t *testing.T) {
 
 func TestRenderGrantsReadWithWrite(t *testing.T) {
 	box := sampleBox()
-	box.Spec.Filesystem.Write = []boxv1alpha1.AbsolutePath{"/data/out", "/usr/lib/agent"}
+	box.Spec.Filesystem.Write = []agentsv1alpha1.AbsolutePath{"/data/out", "/usr/lib/agent"}
 	text, err := Render(box, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -18,8 +18,6 @@ limitations under the License.
 package boxconfig
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"regexp"
@@ -28,7 +26,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
+	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
 // The fixed layout of a Box pod. The agent gets no grant on the first three.
@@ -54,12 +53,6 @@ const (
 
 var trustedDirs = []string{RuntimeDir, ConfigDir, StateMount}
 
-// PolicyPart is one BoxPolicy of an agent's policy file.
-type PolicyPart struct {
-	Name string
-	Text string
-}
-
 var (
 	ruleID      = regexp.MustCompile(`@id\(\s*"([^"]*)"\s*\)`)
 	notIDLetter = regexp.MustCompile(`[^A-Za-z0-9_]`)
@@ -69,7 +62,7 @@ var (
 // order given, with one line break between two parts. Box refuses a file that gives one rule id
 // to two rules, and the agent then does not start. So a rule id that an earlier part already uses
 // gets the name of its policy in front. No other text changes, and a single part never changes.
-func Compose(parts []PolicyPart) string {
+func Compose(parts []driver.PolicyPart) string {
 	used := map[string]bool{}
 	texts := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -101,28 +94,12 @@ func Compose(parts []PolicyPart) string {
 	return strings.Join(texts, "\n")
 }
 
-// Digest returns the SHA-256 of a policy text in the form Box records it.
-func Digest(policyText string) string {
-	sum := sha256.Sum256([]byte(policyText))
-	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
-// Hash returns a short stable hash of the given texts, for restart triggers.
-func Hash(parts ...string) string {
-	h := sha256.New()
-	for _, p := range parts {
-		_, _ = fmt.Fprintf(h, "%d:", len(p))
-		h.Write([]byte(p))
-	}
-	return hex.EncodeToString(h.Sum(nil))[:10]
-}
-
 // CoreName returns a box name that Box accepts: one component of at most 32 bytes.
 func CoreName(name string) string {
 	if len(name) <= 32 {
 		return name
 	}
-	return strings.TrimRight(name[:21], ".-") + "-" + Hash(name)
+	return strings.TrimRight(name[:21], ".-") + "-" + driver.Hash(name)
 }
 
 type config struct {
@@ -143,7 +120,7 @@ type telemetryTable struct {
 // setting of the operator: a Box spec cannot name a target.
 type Telemetry struct {
 	Endpoint string
-	// Headers go with each request. A value can hold {box} and {namespace}.
+	// Headers go with each request. A value can hold {agent}, {box} (the same name) and {namespace}.
 	Headers map[string]string
 }
 
@@ -174,7 +151,7 @@ type filesystemTable struct {
 // Render returns the box.toml of a Box. The operator writes every table itself: the policy is always
 // enforced, and a spec has no way to add a telemetry target, a secret source or a backend. It also
 // refuses a grant that reaches the trusted directories of the pod.
-func Render(box *boxv1alpha1.Box, telemetry *Telemetry) (string, error) {
+func Render(box *agentsv1alpha1.Agent, telemetry *Telemetry) (string, error) {
 	spec := &box.Spec
 	if err := checkGrants(spec.Filesystem); err != nil {
 		return "", err
@@ -205,7 +182,7 @@ func Render(box *boxv1alpha1.Box, telemetry *Telemetry) (string, error) {
 		Agent:  agent,
 	}
 	if telemetry != nil && telemetry.Endpoint != "" {
-		names := strings.NewReplacer("{box}", box.Name, "{namespace}", box.Namespace)
+		names := strings.NewReplacer("{box}", box.Name, "{agent}", box.Name, "{namespace}", box.Namespace)
 		target := telemetryTable{Kind: "otlp", Destination: telemetry.Endpoint}
 		if len(telemetry.Headers) > 0 {
 			target.Headers = make(map[string]string, len(telemetry.Headers))
@@ -223,7 +200,7 @@ func Render(box *boxv1alpha1.Box, telemetry *Telemetry) (string, error) {
 	return string(out), err
 }
 
-func paths(list []boxv1alpha1.AbsolutePath) []string {
+func paths(list []agentsv1alpha1.AbsolutePath) []string {
 	out := make([]string, 0, len(list))
 	for _, p := range list {
 		out = append(out, string(p))
@@ -231,8 +208,8 @@ func paths(list []boxv1alpha1.AbsolutePath) []string {
 	return out
 }
 
-func checkGrants(fs boxv1alpha1.FilesystemSpec) error {
-	grants := map[string][]boxv1alpha1.AbsolutePath{"read": fs.Read, "write": fs.Write, "exec": fs.Exec}
+func checkGrants(fs agentsv1alpha1.FilesystemSpec) error {
+	grants := map[string][]agentsv1alpha1.AbsolutePath{"read": fs.Read, "write": fs.Write, "exec": fs.Exec}
 	for list, granted := range grants {
 		for _, p := range granted {
 			if err := checkGrant(string(p)); err != nil {

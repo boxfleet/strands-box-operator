@@ -34,9 +34,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	// +kubebuilder:scaffold:imports
+	"github.com/strands-agents/box/operator/internal/boxdriver"
+	"github.com/strands-agents/box/operator/internal/drivers"
 )
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to
@@ -67,6 +70,8 @@ var _ = BeforeSuite(func() {
 	err = boxv1alpha1.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
 	err = boxv1alpha2.AddToScheme(scheme.Scheme)
+	Expect(err).NotTo(HaveOccurred())
+	err = agentsv1alpha1.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
 
 	// +kubebuilder:scaffold:scheme
@@ -99,10 +104,16 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 	Expect((&BoxPolicyReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr)).To(Succeed())
-	boxes := &BoxReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), RuntimeImage: testRuntimeImage, Fetch: fetchFake}
+	boxDriver := boxdriver.New(testRuntimeImage)
+	boxDriver.Fetch = fetchFake
+	boxes := &BoxReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Driver: boxDriver}
 	Expect(boxes.SetupWithManager(mgr)).To(Succeed())
-	Expect((&BoxTestReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Boxes: boxes, Evidence: evidenceFake}).
+	Expect((&BoxTestReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Boxes: boxes, Driver: boxDriver, Evidence: evidenceFake}).
 		SetupWithManager(mgr)).To(Succeed())
+	registry := &drivers.Registry{BoxFetch: fetchFake}
+	Expect((&AgentReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Drivers: registry}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&SandboxClassReconciler{Client: mgr.GetClient(), Drivers: registry}).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
 		Expect(mgr.Start(ctx)).To(Succeed())

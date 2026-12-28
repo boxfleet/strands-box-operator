@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
+	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 )
@@ -80,6 +81,27 @@ func (c *ReportCollector) collect(ctx context.Context) {
 		}
 		if err != nil && !apierrors.IsNotFound(err) {
 			log.Error(err, "Failed to read the Box of a report", "report", report.Name)
+			continue
+		}
+		if err := c.Delete(ctx, report); client.IgnoreNotFound(err) != nil {
+			log.Error(err, "Failed to delete a report", "report", report.Name)
+		}
+	}
+
+	agentReports := &agentsv1alpha1.AgentReportList{}
+	if err := c.List(ctx, agentReports); err != nil {
+		log.Error(err, "Failed to list the AgentReports")
+		return
+	}
+	for i := range agentReports.Items {
+		report := &agentReports.Items[i]
+		agent := &agentsv1alpha1.Agent{}
+		err := c.Get(ctx, client.ObjectKey{Namespace: report.Spec.Agent.Namespace, Name: report.Spec.Agent.Name}, agent)
+		if err == nil && !agent.Spec.Suspend {
+			continue
+		}
+		if err != nil && !apierrors.IsNotFound(err) {
+			log.Error(err, "Failed to read the Agent of a report", "report", report.Name)
 			continue
 		}
 		if err := c.Delete(ctx, report); client.IgnoreNotFound(err) != nil {

@@ -26,7 +26,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
@@ -41,16 +40,13 @@ const (
 	// older report as stale.
 	ReportInterval = 5 * time.Minute
 
-	homeVolume    = "home"
-	passwdVolume  = "box-etc"
-	runtimeVolume = "box-runtime"
-	configVolume  = "box-config"
-
 	// ManagedByLabel selects every object the operator creates. The manager cache holds only these.
 	ManagedByLabel = "app.kubernetes.io/managed-by"
 	ManagedByValue = "box-operator"
 
 	BoxLabel = "box.strandsagents.com/box"
+	// AgentLabel names the Agent of a pod.
+	AgentLabel = "agents.boxfleet.dev/agent"
 
 	// PolicyDigestAnnotation is set on the running pod after each policy change. The kubelet then
 	// syncs the mounted policy file at once and does not wait for its next period.
@@ -61,83 +57,8 @@ const (
 	// NamespaceNameLabel is the only label a guard selects namespaces by.
 	NamespaceNameLabel = "kubernetes.io/metadata.name"
 
-	WorkloadStatefulSet = "statefulset"
-	WorkloadSandbox     = "sandbox"
-
-	AppArmorUnconfined     = "Unconfined"
-	AppArmorRuntimeDefault = "RuntimeDefault"
-	appArmorLocalhost      = "localhost/"
-
-	boxContainerName = "box"
-
 	allCapabilities corev1.Capability = "ALL"
-
-	// The user and group that run Box and the workload. The upstream EKS example uses the same IDs.
-	sandboxUID int64 = 991
-	sandboxGID int64 = 991
 )
-
-var defaultVolumeSize = resource.MustParse("1Gi")
-
-// ParseAppArmorProfile reads the operator setting: Unconfined, RuntimeDefault or localhost/<name>.
-func ParseAppArmorProfile(value string) (*corev1.AppArmorProfile, error) {
-	switch {
-	case value == AppArmorUnconfined:
-		return &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}, nil
-	case value == AppArmorRuntimeDefault:
-		return &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeRuntimeDefault}, nil
-	case strings.HasPrefix(value, appArmorLocalhost) && len(value) > len(appArmorLocalhost):
-		return &corev1.AppArmorProfile{
-			Type:             corev1.AppArmorProfileTypeLocalhost,
-			LocalhostProfile: new(strings.TrimPrefix(value, appArmorLocalhost)),
-		}, nil
-	}
-	return nil, fmt.Errorf("AppArmor profile %q is not Unconfined, RuntimeDefault or localhost/<name>", value)
-}
-
-// sandboxPodSecurity applies the pod settings that Box needs to build its sandbox: a pod user
-// namespace, so that the capabilities Box uses during setup hold only inside it.
-func sandboxPodSecurity(pod *corev1.PodSpec) {
-	pod.HostUsers = new(false)
-	pod.AutomountServiceAccountToken = new(false)
-	pod.SecurityContext = &corev1.PodSecurityContext{
-		RunAsNonRoot: new(true),
-		RunAsUser:    new(sandboxUID),
-		RunAsGroup:   new(sandboxGID),
-		FSGroup:      new(sandboxGID),
-	}
-}
-
-// sandboxContainerSecurity returns the container settings that Box needs. The outer seccomp
-// profile and the /proc mask are relaxed because Box creates namespaces and mounts a fresh /proc.
-// Box then installs its own seccomp filter and drops every capability before the workload runs.
-func sandboxContainerSecurity(appArmor *corev1.AppArmorProfile) *corev1.SecurityContext {
-	return &corev1.SecurityContext{
-		RunAsNonRoot:             new(true),
-		RunAsUser:                new(sandboxUID),
-		RunAsGroup:               new(sandboxGID),
-		Privileged:               new(false),
-		AllowPrivilegeEscalation: new(false),
-		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{allCapabilities}},
-		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
-		AppArmorProfile:          appArmor,
-		ProcMount:                new(corev1.UnmaskedProcMount),
-	}
-}
-
-// restrictedContainerSecurity is for a container that starts no sandbox.
-func restrictedContainerSecurity() *corev1.SecurityContext {
-	return &corev1.SecurityContext{
-		RunAsNonRoot:             new(true),
-		RunAsUser:                new(sandboxUID),
-		RunAsGroup:               new(sandboxGID),
-		Privileged:               new(false),
-		AllowPrivilegeEscalation: new(false),
-		ReadOnlyRootFilesystem:   new(true),
-		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{allCapabilities}},
-		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-	}
-}
 
 // podDifferences names each way in which a stored pod is not the pod of the wanted template, for
 // the parts that reach Box: its container, the containers that prepare its files, and the volumes
@@ -260,37 +181,6 @@ func mountsChanged(stored, asked []corev1.VolumeMount, own map[string]bool) bool
 		}
 	}
 	return false
-}
-
-// changedSandboxSettings names each required sandbox setting that a stored pod lost. Admission
-// can change a pod, and Box cannot start its sandbox without these settings.
-func changedSandboxSettings(pod *corev1.Pod) []string {
-	var changed []string
-	if pod.Spec.HostUsers == nil || *pod.Spec.HostUsers {
-		changed = append(changed, "hostUsers is not false")
-	}
-	for i := range pod.Spec.Containers {
-		c := &pod.Spec.Containers[i]
-		if c.Name != boxContainerName {
-			continue
-		}
-		sc := c.SecurityContext
-		if sc == nil || sc.ProcMount == nil || *sc.ProcMount != corev1.UnmaskedProcMount {
-			changed = append(changed, "procMount is not Unmasked")
-		}
-		var seccomp *corev1.SeccompProfile
-		if pod.Spec.SecurityContext != nil {
-			seccomp = pod.Spec.SecurityContext.SeccompProfile
-		}
-		if sc != nil && sc.SeccompProfile != nil {
-			seccomp = sc.SeccompProfile
-		}
-		if seccomp == nil || seccomp.Type != corev1.SeccompProfileTypeUnconfined {
-			changed = append(changed, "seccompProfile.type is not Unconfined")
-		}
-		return changed
-	}
-	return append(changed, "the "+boxContainerName+" container is absent")
 }
 
 func managedLabels(extra map[string]string) map[string]string {

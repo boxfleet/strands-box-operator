@@ -24,6 +24,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
+	"github.com/strands-agents/box/operator/internal/boxdriver"
 )
 
 const (
@@ -33,12 +34,11 @@ const (
 )
 
 func TestPodDifferences(t *testing.T) {
-	reconciler := &BoxReconciler{RuntimeImage: testRuntimeImage, AppArmor: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}}
 	box := &boxv1alpha1.Box{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "agents", Name: agentName},
 		Spec:       boxv1alpha1.BoxSpec{Image: agentImage, Command: []string{agentCommand}, State: boxv1alpha1.VolumeSpec{Ephemeral: true}},
 	}
-	wanted := reconciler.buildWorkload(box, "hash").template.Spec
+	wanted, _ := boxdriver.New(testRuntimeImage).Pod(agentOfBox(box), configMapName(box.Name))
 	sidecar := corev1.Container{Name: "mesh-proxy", Image: "example.com/proxy:1"}
 
 	cases := []struct {
@@ -76,7 +76,7 @@ func TestPodDifferences(t *testing.T) {
 		{"another image", func(pod *corev1.PodSpec) { pod.Containers[0].Image = "example.com/other:1" },
 			"the image of the container box"},
 		{"one more mount of a volume of the operator", func(pod *corev1.PodSpec) {
-			pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, corev1.VolumeMount{Name: runtimeVolume, MountPath: "/mesh"})
+			pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, corev1.VolumeMount{Name: boxdriver.RuntimeVolume, MountPath: "/mesh"})
 		}, mountsOfBoxChanged},
 		{"one more mount inside a path of the operator", func(pod *corev1.PodSpec) {
 			inside := pod.Containers[0].VolumeMounts[0].MountPath + "/other"
@@ -96,12 +96,12 @@ func TestPodDifferences(t *testing.T) {
 					pod.Volumes[i].ConfigMap = &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "other"}}
 				}
 			}
-		}, "the volume " + configVolume + " has another source"},
+		}, "the volume " + boxdriver.ConfigVolume + " has another source"},
 		{"another container that mounts the Box runtime", func(pod *corev1.PodSpec) {
 			writer := sidecar
-			writer.VolumeMounts = []corev1.VolumeMount{{Name: runtimeVolume, MountPath: "/x"}}
+			writer.VolumeMounts = []corev1.VolumeMount{{Name: boxdriver.RuntimeVolume, MountPath: "/x"}}
 			pod.InitContainers = append(pod.InitContainers, writer)
-		}, "the init container mesh-proxy mounts the volume " + runtimeVolume},
+		}, "the init container mesh-proxy mounts the volume " + boxdriver.RuntimeVolume},
 		{"an install step with another image", func(pod *corev1.PodSpec) { pod.InitContainers[0].Image = "example.com/other:1" },
 			"the image of the init container install-box"},
 		{"no install step", func(pod *corev1.PodSpec) { pod.InitContainers = pod.InitContainers[1:] },

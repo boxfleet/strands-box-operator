@@ -43,6 +43,7 @@ import (
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
 	"github.com/strands-agents/box/operator/internal/controller"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
 const (
@@ -455,6 +456,6 @@ func (s *server) policyFile(c *call) error {
 		return err
 	}
 	text := configMap.Data[boxconfig.PolicyFile]
-	writeJSON(c.w, http.StatusOK, PolicyFile{Text: text, Digest: boxconfig.Digest(text)})
+	writeJSON(c.w, http.StatusOK, PolicyFile{Text: text, Digest: driver.Digest(text)})
 	return nil
 }

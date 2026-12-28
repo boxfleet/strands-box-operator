@@ -39,6 +39,7 @@ import (
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
 	"github.com/strands-agents/box/operator/internal/controller"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
 const (
@@ -256,8 +257,8 @@ func TestPoliciesAndReportsAreClusterWide(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "team-a.agent-a"},
 		Spec: boxv1alpha1.BoxReportSpec{
 			Box:          boxv1alpha1.BoxReference{Namespace: namespace, Name: "agent-a"},
-			LoadedDigest: boxconfig.Digest(policyText),
-			Policies:     []boxv1alpha1.LoadedPolicy{{Name: "shared", Digest: boxconfig.Digest(policyText)}},
+			LoadedDigest: driver.Digest(policyText),
+			Policies:     []boxv1alpha1.LoadedPolicy{{Name: "shared", Digest: driver.Digest(policyText)}},
 		},
 	}
 	configMap := &corev1.ConfigMap{
@@ -287,7 +288,7 @@ func TestPoliciesAndReportsAreClusterWide(t *testing.T) {
 
 	code, body = request(t, server, http.MethodGet, "/api/v1/reports/team-a.agent-a", goodToken, "")
 	expect(t, code, body, http.StatusOK)
-	if !strings.Contains(body, boxconfig.Digest(policyText)) {
+	if !strings.Contains(body, driver.Digest(policyText)) {
 		t.Fatalf("the report does not hold the digest: %s", body)
 	}
 
@@ -297,7 +298,7 @@ func TestPoliciesAndReportsAreClusterWide(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &file); err != nil {
 		t.Fatal(err)
 	}
-	if file.Text != policyText || file.Digest != boxconfig.Digest(policyText) {
+	if file.Text != policyText || file.Digest != driver.Digest(policyText) {
 		t.Fatalf("the policy file is not the one the operator wrote: %+v", file)
 	}
 }

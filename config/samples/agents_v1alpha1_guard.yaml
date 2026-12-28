@@ -1,0 +1,16 @@
+apiVersion: agents.boxfleet.dev/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: no-metadata-service
+spec:
+  # A namespace selector makes the policy a guard: it reaches every agent of the namespaces, and it can only forbid.
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: default
+  rules:
+    network:
+      block:
+        - metadata.google.internal
+    commands:
+      block:
+        - curl

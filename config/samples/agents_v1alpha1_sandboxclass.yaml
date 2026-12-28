@@ -1,0 +1,11 @@
+apiVersion: agents.boxfleet.dev/v1alpha1
+kind: SandboxClass
+metadata:
+  name: strands-box
+  annotations:
+    # An agent that names no class, in a namespace that names none, runs in this class.
+    agents.boxfleet.dev/is-default-class: "true"
+spec:
+  driver: strands-box
+  strandsBox:
+    runtimeImage: ghcr.io/boxfleet/strands-box-runtime:latest

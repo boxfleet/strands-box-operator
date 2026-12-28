@@ -44,7 +44,9 @@ import (
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
+	"github.com/strands-agents/box/operator/internal/boxdriver"
 	"github.com/strands-agents/box/operator/internal/boxtest"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
 const (
@@ -82,8 +84,10 @@ type EvidenceFetcher func(ctx context.Context, pod *corev1.Pod) (*boxtest.Eviden
 type BoxTestReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
-	// Boxes builds the pod of a copy the way it builds the pod of a Box.
-	Boxes    *BoxReconciler
+	// Boxes composes the policy of a copy the way it composes the policy of a Box.
+	Boxes *BoxReconciler
+	// Driver builds the pod of a copy. Only Strands Box has attack tests.
+	Driver   *boxdriver.Driver
 	Evidence EvidenceFetcher
 	Now      func() time.Time
 }
@@ -135,12 +139,14 @@ func (r *BoxTestReconciler) reconcile(ctx context.Context, test *boxv1alpha1.Box
 	}
 	parts := policy.parts
 	if test.Spec.DraftPolicy != "" {
-		parts = append(slices.Clone(parts), boxconfig.PolicyPart{Name: draftPolicyName, Text: test.Spec.DraftPolicy})
+		parts = append(slices.Clone(parts), driver.PolicyPart{Name: draftPolicyName, Text: test.Spec.DraftPolicy})
 	}
 	// The first pass fixes the policy file, so a later change of a policy does not change a test that runs.
 	if test.Status.PolicyDigest == "" {
-		test.Status.PolicyDigest = boxconfig.Digest(boxconfig.Compose(parts))
-		test.Status.Policies = policyFile{parts: parts}.loaded()
+		test.Status.PolicyDigest = driver.Digest(boxconfig.Compose(parts))
+		for _, part := range parts {
+			test.Status.Policies = append(test.Status.Policies, boxv1alpha1.LoadedPolicy{Name: part.Name, Digest: driver.Digest(part.Text)})
+		}
 	}
 	plan := planOf(test)
 
@@ -344,7 +350,8 @@ func (r *BoxTestReconciler) ensureRun(ctx context.Context, test *boxv1alpha1.Box
 	if err != nil {
 		return nil, "", err
 	}
-	boxToml, err := boxconfig.Render(copied, nil)
+	agent := agentOfBox(copied)
+	boxToml, err := boxconfig.Render(agent, nil)
 	if err != nil {
 		return nil, "The copy cannot have these settings: " + err.Error(), nil
 	}
@@ -353,7 +360,7 @@ func (r *BoxTestReconciler) ensureRun(ctx context.Context, test *boxv1alpha1.Box
 		return nil, "", err
 	}
 	configMap := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: configMapName(copied), Namespace: test.Namespace, Labels: r.labels(test)},
+		ObjectMeta: metav1.ObjectMeta{Name: configMapName(copied.Name), Namespace: test.Namespace, Labels: r.labels(test)},
 		Data:       map[string]string{boxconfig.ConfigFile: boxToml, boxconfig.PolicyFile: policyText, boxtest.PlanFile: string(planText)},
 	}
 	if err := controllerutil.SetControllerReference(test, configMap, r.Scheme); err != nil {
@@ -363,12 +370,13 @@ func (r *BoxTestReconciler) ensureRun(ctx context.Context, test *boxv1alpha1.Box
 		return nil, "", err
 	}
 
-	template := r.Boxes.buildWorkload(copied, boxconfig.Hash(boxToml, r.Boxes.RuntimeImage)).template
+	spec, _ := r.Driver.Pod(agent, configMapName(copied.Name))
 	pod = &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: test.Namespace, Labels: r.labels(test), Annotations: template.Annotations},
-		Spec:       template.Spec,
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: test.Namespace, Labels: r.labels(test),
+			Annotations: map[string]string{ConfigHashAnnotation: driver.Hash(boxToml, r.Driver.RuntimeImage)}},
+		Spec: spec,
 	}
-	asTestPod(&pod.Spec, r.Boxes.RuntimeImage, plan)
+	asTestPod(&pod.Spec, r.Driver.RuntimeImage, plan)
 	if err := controllerutil.SetControllerReference(test, pod, r.Scheme); err != nil {
 		return nil, "", err
 	}

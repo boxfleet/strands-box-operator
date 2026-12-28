@@ -1,0 +1,17 @@
+apiVersion: agents.boxfleet.dev/v1alpha1
+kind: Agent
+metadata:
+  name: agent-sample
+spec:
+  # sandboxClassName is optional: the namespace or the cluster can name the class.
+  sandboxClassName: strands-box
+  image: amazonlinux:2023
+  command: ["/usr/bin/sleep", "infinity"]
+  policyRefs:
+    - name: model-api
+  filesystem:
+    exec:
+      - /usr/bin/sleep
+      - /usr/bin/coreutils
+  state:
+    ephemeral: true

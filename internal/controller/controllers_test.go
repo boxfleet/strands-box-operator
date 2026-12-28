@@ -37,6 +37,8 @@ import (
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
+	"github.com/strands-agents/box/operator/internal/boxdriver"
+	"github.com/strands-agents/box/operator/internal/driver"
 	"github.com/strands-agents/box/operator/internal/records"
 )
 
@@ -201,7 +203,7 @@ var _ = Describe("Box controller", func() {
 		Expect(container.Command).NotTo(ContainElement(agentCommand))
 		Expect(container.Args).To(BeEmpty())
 		for _, mount := range container.VolumeMounts {
-			if mount.Name == configVolume {
+			if mount.Name == boxdriver.ConfigVolume {
 				Expect(mount.SubPath).To(BeEmpty())
 			}
 		}
@@ -315,7 +317,7 @@ var _ = Describe("Box controller", func() {
 		namespace := newNamespace()
 		own := newPolicy("own-"+namespace, ownText, nil)
 		box := newBox(namespace, agentName, own.Name)
-		first := boxconfig.Digest(ownText)
+		first := driver.Digest(ownText)
 		pod := startPod(box)
 		template := statefulSetOf(box).Spec.Template.DeepCopy()
 
@@ -338,7 +340,7 @@ var _ = Describe("Box controller", func() {
 		}).Should(Succeed())
 
 		guard := newPolicy("guard-"+namespace, guardText, inNamespaces(namespace))
-		second := boxconfig.Digest(ownText + "\n" + guardText)
+		second := driver.Digest(ownText + "\n" + guardText)
 		Eventually(policyFileOf(box)).Should(Equal(ownText + "\n" + guardText))
 		Eventually(func() string {
 			current := &corev1.Pod{}
@@ -368,7 +370,7 @@ var _ = Describe("Box controller", func() {
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(report.Spec.LoadedDigest).To(Equal(second))
 			g.Expect(report.Spec.Policies).To(Equal([]boxv1alpha1.LoadedPolicy{
-				{Name: own.Name, Digest: first}, {Name: guard.Name, Digest: boxconfig.Digest(guardText)}}))
+				{Name: own.Name, Digest: first}, {Name: guard.Name, Digest: driver.Digest(guardText)}}))
 		}).Should(Succeed())
 
 		By("taking the guard out of the file when it is deleted")
@@ -387,7 +389,7 @@ var _ = Describe("Box controller", func() {
 		namespace := newNamespace()
 		box := newBox(namespace, agentName, "")
 		pod := startPod(box)
-		boxSays(pod, records.Run{Digest: boxconfig.Digest(""), Enforcement: "log_only"})
+		boxSays(pod, records.Run{Digest: driver.Digest(""), Enforcement: "log_only"})
 		Eventually(func(g Gomega) {
 			report, err := reportOf(box)()
 			g.Expect(err).NotTo(HaveOccurred())
@@ -399,7 +401,7 @@ var _ = Describe("Box controller", func() {
 		namespace := newNamespace()
 		box := newBox(namespace, agentName, "")
 		pod := startPod(box)
-		boxSays(pod, records.Run{Digest: boxconfig.Digest(""), Enforcement: enforced})
+		boxSays(pod, records.Run{Digest: driver.Digest(""), Enforcement: enforced})
 		Eventually(func() error { _, err := reportOf(box)(); return err }).Should(Succeed())
 
 		Eventually(func() error {
@@ -457,7 +459,7 @@ var _ = Describe("Box controller", func() {
 			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}
 		Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
 		boxSays(pod, records.Run{PolicyInstalled: true, WorkloadStarted: true, Enforcement: enforced,
-			Digest: boxconfig.Digest(policyFileOf(box)())})
+			Digest: driver.Digest(policyFileOf(box)())})
 
 		Eventually(conditionOf(box, boxv1alpha1.BoxConditionReady)).Should(Equal("False/PodChanged"))
 	})

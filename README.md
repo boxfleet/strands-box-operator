@@ -4,6 +4,10 @@ A Kubernetes operator for [Strands Box](https://github.com/strands-agents/box). 
 a Box, gives each agent one policy file, changes that file while the agent runs, and reports the
 policy that each running box loaded.
 
+![A guard policy blocks a site for a running agent, and deleting it opens the site again. The agent does not restart.](docs/policy-change.gif)
+
+The recording is the sample agent of [Try it](#try-it), at three times the real speed.
+
 - **`Box`** runs one agent from any image. The image holds no Box binary.
 - **`BoxPolicy`** is a cluster-wide policy. A Box names its own policy. A policy with a
   `namespaceSelector` is a guard: it reaches every agent of the namespaces it selects and can only

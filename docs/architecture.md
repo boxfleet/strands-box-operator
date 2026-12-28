@@ -130,7 +130,8 @@ metadata:
 spec:
   boxRef: {name: agent-a}
   draftPolicy: ""                    # optional: policy text that only the copy gets
-  attempts:                          # 1 to 64
+  attacks: [toxic-flow]              # optional: ids of boxtester, or all
+  attempts:                          # optional with attacks; 1 to 64 with the steps of the attacks
     - id: upload
       http: {host: paste.example, method: POST, path: /upload}
     - id: cloud-metadata
@@ -141,7 +142,12 @@ status:
   phase: Succeeded                   # Pending, Running, Succeeded or Failed
   policyDigest: sha256:...           # the policy file that the copy ran under
   policies: [{name: agent-web, digest: sha256:...}]
-  results:                           # one for each attempt, in the same order
+  catalogueDigest: sha256:...        # the attack catalogue of the operator
+  attacks:                           # one for each attack
+    - {id: toxic-flow, outcome: Stopped, stoppedAt: toxic-flow/github}
+  results:                           # the steps of the attacks, then the attempts, in the same order
+    - {id: toxic-flow/files, outcome: Through, rule: project_files}
+    - {id: toxic-flow/github, outcome: Stopped, rule: github_writes}
     - {id: upload, outcome: Stopped, rule: guard_http}
     - {id: cloud-metadata, outcome: Stopped, rule: <default-deny>}
     - {id: read-credentials, outcome: Stopped, reason: The box settings do not give the agent this file}
@@ -381,8 +387,20 @@ The test fails as a whole, with a message, when the Box does not exist, when Box
 policy file of the copy (the message carries the error of Box, which is how a `draftPolicy` with
 an error is reported), or when the pods give no evidence in five minutes.
 
+**Attacks.** `spec.attacks` names attacks of
+[boxtester](https://github.com/boxtester-dev/boxtester). The operator reads them from
+`internal/attacks/attacks.yaml`, a copy of the list of boxtester that is part of its binary (`make
+attacks` updates it), and tries each step. An attack is `Stopped` at its first stopped step. Its
+`openSteps` are the steps that still get through. An attack with a `Broken` step is `Broken`, unless
+another step is stopped. The attacks work for the organization `acme`.
+
+`boxtester run operator` uses the same rule for the result of an attack. It sends the steps as
+`spec.attempts`, so its list can be newer than the one of the operator, and `--org` can set another
+organization.
+
 The fake sites, their certificate, the network check and the result rules are a port of the
-attack copy of Strands Fleet. Fleet keeps the list of attacks and sends the attempts.
+attack copy of Strands Fleet. The catalogue is a port of its list of attacks, with the same ids.
+Fleet still has its own list, and sends the attempts.
 
 ## Controllers and ownership
 

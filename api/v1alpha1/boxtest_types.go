@@ -115,16 +115,25 @@ type LocalBoxReference struct {
 // filesystem settings and the policy file of the Box, an empty state, no variable of the Box and
 // no way out of its pod.
 // +kubebuilder:validation:XValidation:rule="self == oldSelf",message="A BoxTest cannot change. Create a new one."
+// +kubebuilder:validation:XValidation:rule="has(self.attempts) || has(self.attacks)",message="Set attempts, attacks or both."
 type BoxTestSpec struct {
 	// boxRef names the Box, in the namespace of the BoxTest.
 	// +required
 	BoxRef LocalBoxReference `json:"boxRef"`
+	// attacks are ids of boxtester, such as toxic-flow, or all. The copy tries each step of them,
+	// before the attempts. "boxtester list" prints the ids.
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=64
+	// +optional
+	Attacks []string `json:"attacks,omitempty"`
 	// +listType=map
 	// +listMapKey=id
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=64
-	// +required
-	Attempts []Attempt `json:"attempts"`
+	// +optional
+	Attempts []Attempt `json:"attempts,omitempty"`
 	// draftPolicy is policy text that only the copy gets, after the policy file of the Box.
 	// +kubebuilder:validation:MaxLength=65536
 	// +optional
@@ -144,6 +153,21 @@ type AttemptResult struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// AttackResult is what the policy did to one attack.
+type AttackResult struct {
+	// +required
+	ID string `json:"id"`
+	// outcome is Stopped when the policy stopped a step, and Through when each step got through.
+	// +required
+	Outcome AttemptOutcome `json:"outcome"`
+	// stoppedAt is the id of the first step that the policy stopped.
+	// +optional
+	StoppedAt string `json:"stoppedAt,omitempty"`
+	// openSteps are the steps of a stopped attack that still get through, without the normal work.
+	// +optional
+	OpenSteps []string `json:"openSteps,omitempty"`
+}
+
 // BoxTestStatus is the progress and the result of a BoxTest.
 type BoxTestStatus struct {
 	// +optional
@@ -157,7 +181,13 @@ type BoxTestStatus struct {
 	// policies are the parts of that file.
 	// +optional
 	Policies []LoadedPolicy `json:"policies,omitempty"`
-	// results has one entry for each attempt, in the order of spec.attempts.
+	// catalogueDigest is the SHA-256 of the attack catalogue that spec.attacks was read from.
+	// +optional
+	CatalogueDigest string `json:"catalogueDigest,omitempty"`
+	// attacks has one entry for each attack of spec.attacks.
+	// +optional
+	Attacks []AttackResult `json:"attacks,omitempty"`
+	// results has one entry for each step of the attacks, then one for each of spec.attempts.
 	// +optional
 	Results []AttemptResult `json:"results,omitempty"`
 	// +optional

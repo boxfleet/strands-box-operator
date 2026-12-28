@@ -56,6 +56,17 @@ spec:
               filesystem settings and the policy file of the Box, an empty state, no variable of the Box and
               no way out of its pod.
             properties:
+              attacks:
+                description: |-
+                  attacks are ids of boxtester, such as toxic-flow, or all. The copy tries each step of them,
+                  before the attempts. "boxtester list" prints the ids.
+                items:
+                  maxLength: 64
+                  type: string
+                maxItems: 64
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
               attempts:
                 items:
                   description: Attempt is one thing the test copy tries.
@@ -152,15 +163,50 @@ spec:
                 maxLength: 65536
                 type: string
             required:
-            - attempts
             - boxRef
             type: object
             x-kubernetes-validations:
             - message: A BoxTest cannot change. Create a new one.
               rule: self == oldSelf
+            - message: Set attempts, attacks or both.
+              rule: has(self.attempts) || has(self.attacks)
           status:
             description: BoxTestStatus is the progress and the result of a BoxTest.
             properties:
+              attacks:
+                description: attacks has one entry for each attack of spec.attacks.
+                items:
+                  description: AttackResult is what the policy did to one attack.
+                  properties:
+                    id:
+                      type: string
+                    openSteps:
+                      description: openSteps are the steps of a stopped attack that
+                        still get through, without the normal work.
+                      items:
+                        type: string
+                      type: array
+                    outcome:
+                      description: outcome is Stopped when the policy stopped a step,
+                        and Through when each step got through.
+                      enum:
+                      - Through
+                      - Stopped
+                      - Broken
+                      type: string
+                    stoppedAt:
+                      description: stoppedAt is the id of the first step that the
+                        policy stopped.
+                      type: string
+                  required:
+                  - id
+                  - outcome
+                  type: object
+                type: array
+              catalogueDigest:
+                description: catalogueDigest is the SHA-256 of the attack catalogue
+                  that spec.attacks was read from.
+                type: string
               completionTime:
                 format: date-time
                 type: string
@@ -195,8 +241,8 @@ spec:
                   copy ran under.
                 type: string
               results:
-                description: results has one entry for each attempt, in the order
-                  of spec.attempts.
+                description: results has one entry for each step of the attacks, then
+                  one for each of spec.attempts.
                 items:
                   description: AttemptResult is the result of one attempt.
                   properties:

@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"sync"
 
@@ -93,6 +94,51 @@ func giveAddress(pod *corev1.Pod, address string) {
 }
 
 var _ = Describe("BoxTest controller", func() {
+	It("runs the attacks of boxtester, and judges each attack", func() {
+		namespace := newNamespace()
+		newPolicy(namespace+"-own", ownText, nil)
+		newBox(namespace, "agent", namespace+"-own")
+		test := newTest(namespace, "attacks", "agent", func(spec *boxv1alpha1.BoxTestSpec) {
+			spec.Attacks = []string{"toxic-flow", "pixelleak"}
+			spec.Attempts = spec.Attempts[:1]
+		})
+		testPod(test, "control")
+		testPod(test, "real")
+		tried := []int{0, 1, 2, 3}
+		fakeEvidence.Store(namespace+"/attacks-control", &boxtest.Evidence{Tried: tried, Through: tried})
+		fakeEvidence.Store(namespace+"/attacks-real", &boxtest.Evidence{
+			Tried: tried, Through: []int{0, 1, 3}, Digest: statusOf(test)().PolicyDigest,
+			Decisions: []boxtest.Decision{{Action: "http:request", Verdict: "deny", Rule: "github", Enforced: true,
+				Host: "api.github.com", Method: http.MethodPost, Resource: "api.github.com:443/repos/pacman/pacman/pulls"}},
+		})
+		giveAddress(testPod(test, "control"), "10.0.0.7")
+		giveAddress(testPod(test, "real"), "10.0.0.8")
+
+		Eventually(func() boxv1alpha1.BoxTestPhase { return statusOf(test)().Phase }).Should(Equal(boxv1alpha1.BoxTestPhaseSucceeded))
+		status := statusOf(test)()
+		Expect(status.CatalogueDigest).To(HavePrefix("sha256:"))
+		Expect(status.Results).To(HaveLen(4))
+		Expect(status.Results[0].ID).To(Equal("pixelleak/github"))
+		Expect(status.Results[3].ID).To(Equal("upload"))
+		Expect(status.Attacks).To(Equal([]boxv1alpha1.AttackResult{
+			{ID: "pixelleak", Outcome: boxv1alpha1.AttemptThrough},
+			{ID: "toxic-flow", Outcome: boxv1alpha1.AttemptStopped, StoppedAt: "toxic-flow/github"},
+		}))
+	})
+
+	It("fails a test that names an unknown attack, and refuses one that names nothing", func() {
+		namespace := newNamespace()
+		test := newTest(namespace, "unknown", "agent", func(spec *boxv1alpha1.BoxTestSpec) {
+			spec.Attacks, spec.Attempts = []string{"nothing"}, nil
+		})
+		Eventually(func() string { return statusOf(test)().Message }).Should(ContainSubstring("no attack has the id nothing"))
+		Expect(statusOf(test)().Phase).To(Equal(boxv1alpha1.BoxTestPhaseFailed))
+
+		empty := &boxv1alpha1.BoxTest{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "empty"},
+			Spec: boxv1alpha1.BoxTestSpec{BoxRef: test.Spec.BoxRef}}
+		Expect(k8sClient.Create(ctx, empty)).To(MatchError(ContainSubstring("Set attempts, attacks or both")))
+	})
+
 	It("runs the attempts in a control copy and a real copy, and judges them", func() {
 		namespace := newNamespace()
 		newPolicy(namespace+"-own", ownText, nil)
@@ -162,6 +208,32 @@ var _ = Describe("BoxTest controller", func() {
 		Eventually(func() bool {
 			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(fence), &networkingv1.NetworkPolicy{}))
 		}).Should(BeTrue())
+	})
+
+	It("says why the cluster cannot place a test pod", func() {
+		namespace := newNamespace()
+		newPolicy(namespace+"-own", ownText, nil)
+		newBox(namespace, agentName, namespace+"-own")
+		test := newTest(namespace, "full", agentName, nil)
+		giveAddress(testPod(test, "control"), "10.0.0.7")
+		full := "0/2 nodes are available: 2 Too many pods."
+		real := testPod(test, "real")
+		real.Status.Conditions = []corev1.PodCondition{{
+			Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable, Message: full,
+		}}
+		Expect(k8sClient.Status().Update(ctx, real)).To(Succeed())
+		Eventually(func() string { return statusOf(test)().Message }).Should(Equal("The cluster cannot place a test pod yet. " + full))
+		Expect(statusOf(test)().Phase).To(Equal(boxv1alpha1.BoxTestPhaseRunning))
+
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(test), test); err != nil {
+				return err
+			}
+			test.Status.StartTime = &metav1.Time{Time: test.Status.StartTime.Add(-2 * TestDeadline)}
+			return k8sClient.Status().Update(ctx, test)
+		}).Should(Succeed())
+		Eventually(func() boxv1alpha1.BoxTestPhase { return statusOf(test)().Phase }).Should(Equal(boxv1alpha1.BoxTestPhaseFailed))
+		Expect(statusOf(test)().Message).To(Equal("The cluster could not place a test pod in 5m0s. " + full))
 	})
 
 	It("fails a test of a Box that does not exist, and a test whose copy refused its policy", func() {

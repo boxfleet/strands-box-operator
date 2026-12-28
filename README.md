@@ -175,6 +175,28 @@ Delete the guard, and the agent reaches both sites again:
 kubectl delete boxpolicy egress-guard
 ```
 
+## Test a policy with attacks
+
+[boxtester](https://github.com/boxtester-dev/boxtester) tries known attacks on an agent and reports
+which of them its policy stops. It creates a `BoxTest` with your `kubectl`, and the operator makes
+each attempt in a copy of the agent.
+
+```sh
+boxtester list                                    # the attacks, and the rules that stop them
+boxtester run operator agent-a -n agents
+boxtester run operator agent-a -n agents --attack toxic-flow --rule github_writes_stay_in_acme
+```
+
+`--rule` adds a rule to the policy for the test only, so you see whether it stops the attack, and
+which normal work it stops too. The exit code is 0 when the policy stops every attack, 1 when one
+works, and 2 when a result is not clear.
+
+The operator has the same attacks. A `BoxTest` can name them, with no `boxtester` command:
+
+```sh
+kubectl create -f config/samples/strands_v1alpha1_boxtest_attacks.yaml
+```
+
 ## The console
 
 ```sh
@@ -244,6 +266,7 @@ The project follows the [Kubebuilder](https://book.kubebuilder.io/) layout:
 | `internal/gateway`, `cmd/gateway` | The console and its API |
 | `internal/boxlet`, `cmd/boxlet` | The in-pod helper: install, passwd, and the commands of a test pod |
 | `internal/boxtest` | A test pod: the attempts, the fake sites, the evidence and the result rules |
+| `internal/attacks` | The attacks of boxtester, and the rule for their result |
 | `launcher` | The Rust launcher: starts Box through its library and reloads its policy |
 | `Dockerfile.runtime` | The runtime image: the launcher and the Box helpers from one pinned Box commit |
 | `dist/chart` | The Helm chart |

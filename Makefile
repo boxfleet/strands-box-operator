@@ -113,6 +113,12 @@ lint-config: golangci-lint ## Verify golangci-lint linter configuration
 build: manifests generate fmt vet ## Build manager binary.
 	go build -o bin/manager cmd/main.go
 
+BOXTESTER_DIR ?= ../boxtester
+
+.PHONY: attacks
+attacks: ## Copy the attack list of boxtester from BOXTESTER_DIR.
+	cp "$(BOXTESTER_DIR)/attacks.yaml" internal/attacks/attacks.yaml
+
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
 	go run ./cmd/main.go

@@ -51,6 +51,10 @@ func TestFromRules(t *testing.T) {
 			t.Errorf("the text does not hold:\n%s\n\nthe text:\n%s", want, got)
 		}
 	}
+	same := FromRules(&agentsv1alpha1.Rules{Network: &agentsv1alpha1.NetworkRules{Block: []agentsv1alpha1.Host{"python.org", "*.python.org"}}})
+	if !strings.Contains(same, `@id("net_block_python_org")`) || !strings.Contains(same, `@id("net_block_python_org_2")`) {
+		t.Errorf("two subjects with one id must get two ids:\n%s", same)
+	}
 	if strings.Count(got, "@id(") != 9 {
 		t.Errorf("9 rules wanted, got %d", strings.Count(got, "@id("))
 	}

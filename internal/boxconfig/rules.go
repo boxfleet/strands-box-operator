@@ -46,7 +46,14 @@ func FromRules(rules *agentsv1alpha1.Rules) string {
 		return ""
 	}
 	var out []string
+	used := map[string]bool{}
 	rule := func(id, description, effect, actions, condition string) {
+		// Two subjects can give one id, such as python.org and *.python.org, and Box refuses a
+		// file that gives one id to two rules.
+		for base, n := id, 2; used[id]; n++ {
+			id = fmt.Sprintf("%s_%d", base, n)
+		}
+		used[id] = true
 		out = append(out, fmt.Sprintf("@id(%s)\n@description(%s)\n%s (principal, action %s, resource)\nwhen { %s };",
 			quoted(id), quoted(description), effect, actions, condition))
 	}

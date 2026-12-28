@@ -284,7 +284,8 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentpolicy")
 		os.Exit(1)
 	}
-	if err := (&controller.SandboxClassReconciler{Client: mgr.GetClient(), Drivers: registry}).SetupWithManager(mgr); err != nil {
+	classes := &controller.SandboxClassReconciler{Client: mgr.GetClient(), Drivers: registry}
+	if err := classes.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "sandboxclass")
 		os.Exit(1)
 	}

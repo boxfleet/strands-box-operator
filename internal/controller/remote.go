@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -62,6 +63,17 @@ func (r *AgentReconciler) runRemote(ctx context.Context, core *Core, agent *agen
 	sandbox.SetGroupVersionKind(SandboxGVK)
 	if err := core.deleteOther(ctx, s, sandbox); err != nil && !meta.IsNoMatchError(err) {
 		return ctrl.Result{}, err
+	}
+
+	pods := &corev1.PodList{}
+	if err := r.List(ctx, pods, client.InNamespace(agent.Namespace), client.MatchingLabels{AgentLabel: agent.Name}); err != nil {
+		return ctrl.Result{}, err
+	}
+	if len(pods.Items) > 0 {
+		status.Phase = agentsv1alpha1.AgentPhasePending
+		condition(agentsv1alpha1.AgentConditionReady, metav1.ConditionFalse, agentsv1alpha1.AgentReasonWorkloadNotReady,
+			"The pod of the earlier sandbox class stops. The sandbox starts after it.")
+		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
 	status.NotEnforced = nil

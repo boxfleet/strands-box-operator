@@ -12,6 +12,876 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentpolicies.agents.boxfleet.dev
+spec:
+  group: agents.boxfleet.dev
+  names:
+    kind: AgentPolicy
+    listKind: AgentPolicyList
+    plural: agentpolicies
+    singular: agentpolicy
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Accepted")].status
+      name: Accepted
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentPolicy is one policy that agents share.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentPolicySpec is one policy that agents share.
+            properties:
+              agents:
+                description: agents makes the policy a guard for the listed agents
+                  only. An empty list reaches no agent.
+                items:
+                  description: AgentReference names one Agent.
+                  properties:
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - name
+                  - namespace
+                  type: object
+                type: array
+              exemptAgents:
+                description: exemptAgents lists agents that a guard does not cover.
+                items:
+                  description: AgentReference names one Agent.
+                  properties:
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - name
+                  - namespace
+                  type: object
+                type: array
+              namespaceSelector:
+                description: |-
+                  namespaceSelector makes the policy a guard: the operator adds it to every agent in the
+                  namespaces it selects, whatever policy the agent names. A guard can only forbid.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+              native:
+                description: native adds what rules cannot say, for one sandbox type
+                  each.
+                items:
+                  description: NativePolicy is policy text in the language of one
+                    sandbox type.
+                  properties:
+                    driver:
+                      description: |-
+                        driver names the sandbox type that reads the text, such as strands-box. Agents of another
+                        sandbox type do not get it.
+                      minLength: 1
+                      type: string
+                    text:
+                      type: string
+                  required:
+                  - driver
+                  - text
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - driver
+                x-kubernetes-list-type: map
+              rules:
+                description: rules are read by every sandbox type.
+                properties:
+                  commands:
+                    description: CommandRules are the programs of an agent.
+                    properties:
+                      block:
+                        description: block lists the programs the agent can never
+                          start, by name or by absolute path.
+                        items:
+                          type: string
+                        type: array
+                    type: object
+                  files:
+                    description: FileRules are the folders of an agent.
+                    properties:
+                      deny:
+                        description: deny lists the paths the agent can never reach.
+                        items:
+                          description: AbsolutePath is an absolute path inside the
+                            agent's image.
+                          maxLength: 4096
+                          pattern: ^/
+                          type: string
+                        type: array
+                      read:
+                        description: read lists the folders the agent can read.
+                        items:
+                          description: AbsolutePath is an absolute path inside the
+                            agent's image.
+                          maxLength: 4096
+                          pattern: ^/
+                          type: string
+                        type: array
+                      write:
+                        description: write lists the folders the agent can read and
+                          write.
+                        items:
+                          description: AbsolutePath is an absolute path inside the
+                            agent's image.
+                          maxLength: 4096
+                          pattern: ^/
+                          type: string
+                        type: array
+                    type: object
+                  network:
+                    description: NetworkRules are the sites of an agent.
+                    properties:
+                      allow:
+                        description: allow lists the hosts the agent can connect to.
+                        items:
+                          description: Host is a DNS name, with an optional leading
+                            "*." for every name below it.
+                          maxLength: 253
+                          pattern: ^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$
+                          type: string
+                        type: array
+                      block:
+                        description: block lists the hosts the agent can never connect
+                          to.
+                        items:
+                          description: Host is a DNS name, with an optional leading
+                            "*." for every name below it.
+                          maxLength: 253
+                          pattern: ^(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$
+                          type: string
+                        type: array
+                    type: object
+                type: object
+            type: object
+          status:
+            description: AgentPolicyStatus says if the operator uses the policy.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentreports.agents.boxfleet.dev
+spec:
+  group: agents.boxfleet.dev
+  names:
+    kind: AgentReport
+    listKind: AgentReportList
+    plural: agentreports
+    singular: agentreport
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agent.namespace
+      name: Namespace
+      type: string
+    - jsonPath: .spec.agent.name
+      name: Agent
+      type: string
+    - jsonPath: .spec.sandboxClass
+      name: Sandbox
+      type: string
+    - jsonPath: .spec.loadedDigest
+      name: Loaded
+      type: string
+    - jsonPath: .spec.observedAt
+      name: Observed
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentReport is the operator's report of one agent, named <namespace>.<name>.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentReportSpec is what the running sandbox says it loaded.
+              Only the operator writes it.
+            properties:
+              agent:
+                description: AgentReference names one Agent.
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                required:
+                - name
+                - namespace
+                type: object
+              checked:
+                description: checked names the checks the driver ran for settings
+                  that weaken the sandbox.
+                items:
+                  type: string
+                type: array
+              driver:
+                type: string
+              loadedDigest:
+                description: loadedDigest is the digest of the whole policy that the
+                  sandbox says it loaded.
+                type: string
+              observedAt:
+                description: observedAt is when the operator last asked the sandbox.
+                format: date-time
+                type: string
+              policies:
+                description: policies are the parts of that policy. It is empty when
+                  the operator does not know them.
+                items:
+                  description: LoadedPolicy is one AgentPolicy of a loaded policy.
+                  properties:
+                    digest:
+                      description: digest is the digest of the text that the driver
+                        made from that AgentPolicy.
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - digest
+                  - name
+                  type: object
+                type: array
+              sandboxClass:
+                description: sandboxClass and driver say which sandbox runs the agent.
+                type: string
+              unsafe:
+                description: unsafe names the checks that found such a setting.
+                items:
+                  type: string
+                type: array
+            required:
+            - agent
+            - observedAt
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agents.agents.boxfleet.dev
+spec:
+  group: agents.boxfleet.dev
+  names:
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.sandboxClass
+      name: Sandbox
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="PolicyLoaded")].status
+      name: Loaded
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Agent is one sandboxed agent.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentSpec is one agent.
+            properties:
+              command:
+                description: command starts the agent inside the sandbox.
+                items:
+                  type: string
+                minItems: 1
+                type: array
+              env:
+                description: env is given to the agent.
+                items:
+                  description: EnvVar is one literal environment variable of the agent.
+                  properties:
+                    name:
+                      pattern: ^[A-Za-z_][A-Za-z0-9_]*$
+                      type: string
+                    value:
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+              filesystem:
+                description: FilesystemSpec lists what the agent can reach beside
+                  its workspace.
+                properties:
+                  deny:
+                    description: deny lists paths the agent can never reach.
+                    items:
+                      description: AbsolutePath is an absolute path inside the agent's
+                        image.
+                      maxLength: 4096
+                      pattern: ^/
+                      type: string
+                    type: array
+                  exec:
+                    description: exec lists files and directories the agent can execute.
+                    items:
+                      description: AbsolutePath is an absolute path inside the agent's
+                        image.
+                      maxLength: 4096
+                      pattern: ^/
+                      type: string
+                    type: array
+                  read:
+                    description: read lists directories the agent can read.
+                    items:
+                      description: AbsolutePath is an absolute path inside the agent's
+                        image.
+                      maxLength: 4096
+                      pattern: ^/
+                      type: string
+                    type: array
+                  write:
+                    description: write lists directories the agent can read and write.
+                    items:
+                      description: AbsolutePath is an absolute path inside the agent's
+                        image.
+                      maxLength: 4096
+                      pattern: ^/
+                      type: string
+                    type: array
+                type: object
+              image:
+                description: 'image holds the agent. It needs no sandbox binary: the
+                  operator adds the sandbox.'
+                minLength: 1
+                type: string
+              imagePullPolicy:
+                description: PullPolicy describes a policy for if/when to pull a container
+                  image
+                type: string
+              imagePullSecrets:
+                items:
+                  description: |-
+                    LocalObjectReference contains enough information to let you locate the
+                    referenced object inside the same namespace.
+                  properties:
+                    name:
+                      default: ""
+                      description: |-
+                        Name of the referent.
+                        This field is effectively required, but due to backwards compatibility is
+                        allowed to be empty. Instances of this type with an empty value here are
+                        almost certainly wrong.
+                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                      type: string
+                  type: object
+                  x-kubernetes-map-type: atomic
+                type: array
+              nodeSelector:
+                additionalProperties:
+                  type: string
+                type: object
+              policyRefs:
+                description: |-
+                  policyRefs names the agent's own AgentPolicies, joined in this order. A permit in any of
+                  them counts, and a forbid in any of them wins. Every guard that reaches the agent applies too.
+                items:
+                  description: PolicyReference names an AgentPolicy of the agent.
+                  properties:
+                    name:
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 17
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              resources:
+                description: ResourceRequirements describes the compute resource requirements.
+                properties:
+                  claims:
+                    description: |-
+                      Claims lists the names of resources, defined in spec.resourceClaims,
+                      that are used by this container.
+
+                      This field depends on the
+                      DynamicResourceAllocation feature gate.
+
+                      This field is immutable. It can only be set for containers.
+                    items:
+                      description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                      properties:
+                        name:
+                          description: |-
+                            Name must match the name of one entry in pod.spec.resourceClaims of
+                            the Pod where this field is used. It makes that resource available
+                            inside a container.
+                          type: string
+                        request:
+                          description: |-
+                            Request is the name chosen for a request in the referenced claim.
+                            If empty, everything from the claim is made available, otherwise
+                            only the result of this request.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Limits describes the maximum amount of compute resources allowed.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Requests describes the minimum amount of compute resources required.
+                      If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                      otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                type: object
+              sandboxClassName:
+                description: |-
+                  sandboxClassName names the SandboxClass that runs the agent. When it is not set, the
+                  namespace names the class, and then the default class of the cluster applies.
+                type: string
+              state:
+                description: state stores the sandbox's own data. The agent cannot
+                  reach it.
+                properties:
+                  ephemeral:
+                    description: ephemeral uses the node's scratch space. The data
+                      ends with the pod.
+                    type: boolean
+                  size:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: size of the volume. The operator uses 1Gi when it
+                      is not set.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  storageClassName:
+                    type: string
+                type: object
+              suspend:
+                description: suspend stops the agent and keeps its storage.
+                type: boolean
+              tolerations:
+                items:
+                  description: |-
+                    The pod this Toleration is attached to tolerates any taint that matches
+                    the triple <key,value,effect> using the matching operator <operator>.
+                  properties:
+                    effect:
+                      description: |-
+                        Effect indicates the taint effect to match. Empty means match all taint effects.
+                        When specified, allowed values are NoSchedule, PreferNoSchedule and NoExecute.
+                      type: string
+                    key:
+                      description: |-
+                        Key is the taint key that the toleration applies to. Empty means match all taint keys.
+                        If the key is empty, operator must be Exists; this combination means to match all values and all keys.
+                      type: string
+                    operator:
+                      description: |-
+                        Operator represents a key's relationship to the value.
+                        Valid operators are Exists, Equal, Lt, and Gt. Defaults to Equal.
+                        Exists is equivalent to wildcard for value, so that a pod can
+                        tolerate all taints of a particular category.
+                        Lt and Gt perform numeric comparisons (requires feature gate TaintTolerationComparisonOperators).
+                      type: string
+                    tolerationSeconds:
+                      description: |-
+                        TolerationSeconds represents the period of time the toleration (which must be
+                        of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,
+                        it is not set, which means tolerate the taint forever (do not evict). Zero and
+                        negative values will be treated as 0 (evict immediately) by the system.
+                      format: int64
+                      type: integer
+                    value:
+                      description: |-
+                        Value is the taint value the toleration matches to.
+                        If the operator is Exists, the value should be empty, otherwise just a regular string.
+                      type: string
+                  type: object
+                type: array
+              workspace:
+                description: workspace is the agent's working directory. It is ephemeral
+                  when not set.
+                properties:
+                  ephemeral:
+                    description: ephemeral uses the node's scratch space. The data
+                      ends with the pod.
+                    type: boolean
+                  size:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: size of the volume. The operator uses 1Gi when it
+                      is not set.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  storageClassName:
+                    type: string
+                type: object
+            required:
+            - command
+            - image
+            type: object
+          status:
+            description: AgentStatus is what the operator saw. The AgentReport holds
+              what the sandbox says it loaded.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              desiredDigest:
+                description: desiredDigest is the digest of the policy the operator
+                  wrote for the agent.
+                type: string
+              loadedDigest:
+                description: loadedDigest is the digest of the policy the running
+                  sandbox says it loaded.
+                type: string
+              notEnforced:
+                description: notEnforced lists the rules that the sandbox of the agent
+                  cannot enforce.
+                items:
+                  description: NotEnforcedRule is one rule that the sandbox of the
+                    agent cannot enforce.
+                  properties:
+                    guard:
+                      description: guard is true when the policy is a guard. Such
+                        a rule keeps the agent stopped.
+                      type: boolean
+                    policy:
+                      description: policy is the AgentPolicy that holds the rule.
+                      type: string
+                    rule:
+                      description: rule names the part of the policy, such as files.deny.
+                      type: string
+                  required:
+                  - policy
+                  - rule
+                  type: object
+                type: array
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                description: AgentPhase is a one-word summary of the agent for lists.
+                  The conditions hold the detail.
+                enum:
+                - Pending
+                - Running
+                - Degraded
+                - Suspended
+                type: string
+              sandboxClass:
+                description: sandboxClass is the SandboxClass that the operator chose
+                  for the agent.
+                type: string
+              sandboxID:
+                description: sandboxID names the sandbox of the agent in a service
+                  that runs outside the pods of the operator.
+                type: string
+              workload:
+                description: workload is the object that runs the agent, such as a
+                  StatefulSet or a Sandbox.
+                properties:
+                  apiGroup:
+                    description: |-
+                      APIGroup is the group for the resource being referenced.
+                      If APIGroup is not specified, the specified Kind must be in the core API group.
+                      For any other third-party types, APIGroup is required.
+                    type: string
+                  kind:
+                    description: Kind is the type of resource being referenced
+                    type: string
+                  name:
+                    description: Name is the name of resource being referenced
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
+                x-kubernetes-map-type: atomic
+              workloadGeneration:
+                description: workloadGeneration is the generation of the workload
+                  after the last write of the operator.
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
   name: boxes.box.strandsagents.com
 spec:
   group: box.strandsagents.com
@@ -1183,6 +2053,245 @@ spec:
     subresources:
       status: {}
 ---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: sandboxclasses.agents.boxfleet.dev
+spec:
+  group: agents.boxfleet.dev
+  names:
+    kind: SandboxClass
+    listKind: SandboxClassList
+    plural: sandboxclasses
+    singular: sandboxclass
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.driver
+      name: Driver
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Accepted")].status
+      name: Accepted
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: SandboxClass is one sandbox type that agents can run in.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: SandboxClassSpec is one sandbox type, with its settings.
+            properties:
+              driver:
+                description: driver names the code of the operator that runs the agents
+                  of this class.
+                enum:
+                - strands-box
+                - kubernetes
+                - openshell
+                - modal
+                type: string
+              kubernetes:
+                description: KubernetesSettings are the settings of the kubernetes
+                  driver.
+                properties:
+                  runtimeClassName:
+                    description: runtimeClassName names a sandboxed container runtime
+                      of the cluster, such as gVisor or Kata.
+                    type: string
+                  workload:
+                    description: |-
+                      workload is the object that runs the pod. It is StatefulSet when not set. Sandbox needs
+                      Kubernetes Agent Sandbox in the cluster.
+                    enum:
+                    - StatefulSet
+                    - Sandbox
+                    type: string
+                type: object
+              modal:
+                description: ModalSettings are the settings of the modal driver.
+                properties:
+                  app:
+                    description: app is the Modal App that holds the sandboxes. The
+                      driver creates it when it is absent.
+                    minLength: 1
+                    type: string
+                  environment:
+                    type: string
+                  tokenSecretRef:
+                    description: tokenSecretRef names the Secret with the keys MODAL_TOKEN_ID
+                      and MODAL_TOKEN_SECRET.
+                    properties:
+                      name:
+                        type: string
+                      namespace:
+                        type: string
+                    required:
+                    - name
+                    - namespace
+                    type: object
+                required:
+                - app
+                - tokenSecretRef
+                type: object
+              openShell:
+                description: OpenShellSettings are the settings of the openshell driver.
+                properties:
+                  address:
+                    description: address of the gateway, such as openshell.openshell.svc:8080.
+                    minLength: 1
+                    type: string
+                  plaintext:
+                    description: plaintext is true when the gateway serves no TLS.
+                    type: boolean
+                  workspace:
+                    description: workspace is the OpenShell workspace that holds the
+                      sandboxes. The default is "default".
+                    type: string
+                required:
+                - address
+                type: object
+              strandsBox:
+                description: StrandsBoxSettings are the settings of the strands-box
+                  driver.
+                properties:
+                  appArmorProfile:
+                    description: |-
+                      appArmorProfile of each sandbox container: Unconfined, RuntimeDefault or localhost/<name>.
+                      It is Unconfined when not set.
+                    type: string
+                  runtimeImage:
+                    description: runtimeImage holds the launcher and the Box helpers.
+                    minLength: 1
+                    type: string
+                  telemetry:
+                    description: TelemetryTarget is where the sandboxes of a class
+                      also send their records, as OTLP over HTTP.
+                    properties:
+                      endpoint:
+                        minLength: 1
+                        type: string
+                      headers:
+                        additionalProperties:
+                          type: string
+                        description: headers go with each request. A value can hold
+                          {agent} and {namespace}.
+                        type: object
+                    required:
+                    - endpoint
+                    type: object
+                  workload:
+                    description: |-
+                      workload is the object that runs the pod. It is StatefulSet when not set. Sandbox needs
+                      Kubernetes Agent Sandbox in the cluster.
+                    enum:
+                    - StatefulSet
+                    - Sandbox
+                    type: string
+                required:
+                - runtimeImage
+                type: object
+            required:
+            - driver
+            type: object
+            x-kubernetes-validations:
+            - message: the strands-box driver needs strandsBox settings
+              rule: self.driver != 'strands-box' || has(self.strandsBox)
+          status:
+            description: SandboxClassStatus says if the operator can use the class.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -1455,6 +2564,14 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - namespaces
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - pods
   verbs:
   - create
@@ -1463,6 +2580,53 @@ rules:
   - list
   - patch
   - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agentpolicies
+  - sandboxclasses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agentpolicies/status
+  - agents/status
+  - sandboxclasses/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agentreports
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agents
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agents/finalizers
+  verbs:
+  - update
 - apiGroups:
   - agents.x-k8s.io
   resources:
@@ -1534,6 +2698,11 @@ rules:
   verbs:
   - create
   - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

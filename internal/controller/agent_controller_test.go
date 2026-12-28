@@ -73,9 +73,9 @@ func agentNow(agent *agentsv1alpha1.Agent) *agentsv1alpha1.Agent {
 	return current
 }
 
-func agentCondition(agent *agentsv1alpha1.Agent, conditionType string) func() string {
+func agentReady(agent *agentsv1alpha1.Agent) func() string {
 	return func() string {
-		condition := meta.FindStatusCondition(agentNow(agent).Status.Conditions, conditionType)
+		condition := meta.FindStatusCondition(agentNow(agent).Status.Conditions, agentsv1alpha1.AgentConditionReady)
 		if condition == nil {
 			return ""
 		}
@@ -102,7 +102,7 @@ func (d weakDriver) Compose(parts []driver.PolicyPart) driver.Policy {
 	policy := d.Driver.Compose(parts)
 	for _, part := range parts {
 		if part.Rules != nil && part.Rules.Files != nil {
-			policy.NotEnforced = append(policy.NotEnforced, driver.NotEnforced{Policy: part.Name, Rule: "files", Guard: part.Guard})
+			policy.NotEnforced = append(policy.NotEnforced, driver.NotEnforced{Policy: part.Name, Rule: driver.RuleFiles, Guard: part.Guard})
 		}
 	}
 	return policy
@@ -139,7 +139,7 @@ var _ = Describe("Agent controller", func() {
 		Expect(*statefulSet.Spec.Replicas).To(Equal(int32(1)))
 		Expect(statefulSet.Spec.Template.Spec.InitContainers[0].Image).To(Equal(classImage))
 		Expect(statefulSet.Spec.Template.Labels).To(HaveKeyWithValue(AgentLabel, agentName))
-		Expect(agentNow(agent).Status.SandboxClass).To(Equal(class.Name))
+		Eventually(func() string { return agentNow(agent).Status.SandboxClass }).Should(Equal(class.Name))
 
 		template := statefulSet.Spec.Template
 		template.Spec.Volumes = append(template.Spec.Volumes, corev1.Volume{Name: "state",
@@ -154,7 +154,7 @@ var _ = Describe("Agent controller", func() {
 		Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
 		boxSays(pod, records.Run{Digest: driver.Digest(agentFiles(agent)()), Enforcement: enforced})
 
-		Eventually(agentCondition(agent, agentsv1alpha1.AgentConditionReady)).Should(Equal("True/Running"))
+		Eventually(agentReady(agent)).Should(Equal("True/Running"))
 		report := &agentsv1alpha1.AgentReport{}
 		Eventually(func() error {
 			return k8sClient.Get(ctx, client.ObjectKey{Name: ReportName(namespace, agentName)}, report)
@@ -167,7 +167,7 @@ var _ = Describe("Agent controller", func() {
 	It("takes the class of the namespace, then the default class of the cluster", func() {
 		namespace := newNamespace()
 		agent := newAgent(namespace, "")
-		Eventually(agentCondition(agent, agentsv1alpha1.AgentConditionReady)).Should(Equal("False/NoSandboxClass"))
+		Eventually(agentReady(agent)).Should(Equal("False/NoSandboxClass"))
 
 		fallback := newClass("default-"+namespace, map[string]string{agentsv1alpha1.DefaultClassAnnotation: "true"})
 		Eventually(func() string { return agentNow(agent).Status.SandboxClass }).Should(Equal(fallback.Name))
@@ -182,7 +182,7 @@ var _ = Describe("Agent controller", func() {
 
 	It("reports a class that does not exist", func() {
 		agent := newAgent(newNamespace(), "no-such-class")
-		Eventually(agentCondition(agent, agentsv1alpha1.AgentConditionReady)).Should(Equal("False/NoSandboxClass"))
+		Eventually(agentReady(agent)).Should(Equal("False/NoSandboxClass"))
 	})
 
 	It("refuses a guard that permits", func() {
@@ -225,7 +225,7 @@ var _ = Describe("Agent controller", func() {
 
 		blocked := run(true)
 		Expect(replicas()).To(Equal(int32(0)))
-		Expect(blocked.Status.NotEnforced).To(Equal([]agentsv1alpha1.NotEnforcedRule{{Policy: "files", Rule: "files", Guard: true}}))
+		Expect(blocked.Status.NotEnforced).To(Equal([]agentsv1alpha1.NotEnforcedRule{{Policy: "files", Rule: driver.RuleFiles, Guard: true}}))
 		condition := meta.FindStatusCondition(blocked.Status.Conditions, agentsv1alpha1.AgentConditionReady)
 		Expect(condition.Reason).To(Equal(agentsv1alpha1.AgentReasonRulesNotEnforced))
 

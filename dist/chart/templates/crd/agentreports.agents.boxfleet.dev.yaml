@@ -1,0 +1,124 @@
+{{- if .Values.crd.enabled }}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    {{- if .Values.crd.keep }}
+    "helm.sh/resource-policy": keep
+    {{- end }}
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentreports.agents.boxfleet.dev
+spec:
+  group: agents.boxfleet.dev
+  names:
+    kind: AgentReport
+    listKind: AgentReportList
+    plural: agentreports
+    singular: agentreport
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agent.namespace
+      name: Namespace
+      type: string
+    - jsonPath: .spec.agent.name
+      name: Agent
+      type: string
+    - jsonPath: .spec.sandboxClass
+      name: Sandbox
+      type: string
+    - jsonPath: .spec.loadedDigest
+      name: Loaded
+      type: string
+    - jsonPath: .spec.observedAt
+      name: Observed
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentReport is the operator's report of one agent, named <namespace>.<name>.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentReportSpec is what the running sandbox says it loaded.
+              Only the operator writes it.
+            properties:
+              agent:
+                description: AgentReference names one Agent.
+                properties:
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                required:
+                - name
+                - namespace
+                type: object
+              checked:
+                description: checked names the checks the driver ran for settings
+                  that weaken the sandbox.
+                items:
+                  type: string
+                type: array
+              driver:
+                type: string
+              loadedDigest:
+                description: loadedDigest is the digest of the whole policy that the
+                  sandbox says it loaded.
+                type: string
+              observedAt:
+                description: observedAt is when the operator last asked the sandbox.
+                format: date-time
+                type: string
+              policies:
+                description: policies are the parts of that policy. It is empty when
+                  the operator does not know them.
+                items:
+                  description: LoadedPolicy is one AgentPolicy of a loaded policy.
+                  properties:
+                    digest:
+                      description: digest is the digest of the text that the driver
+                        made from that AgentPolicy.
+                      type: string
+                    name:
+                      type: string
+                  required:
+                  - digest
+                  - name
+                  type: object
+                type: array
+              sandboxClass:
+                description: sandboxClass and driver say which sandbox runs the agent.
+                type: string
+              unsafe:
+                description: unsafe names the checks that found such a setting.
+                items:
+                  type: string
+                type: array
+            required:
+            - agent
+            - observedAt
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources: {}
+{{- end }}

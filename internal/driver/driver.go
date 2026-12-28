@@ -67,6 +67,13 @@ type NotEnforced struct {
 	Guard bool
 }
 
+// Denied is one folder that a policy closes.
+type Denied struct {
+	Policy string
+	Path   string
+	Guard  bool
+}
+
 // Policy is the one policy that a sandbox loads for an agent.
 type Policy struct {
 	Text string
@@ -75,6 +82,9 @@ type Policy struct {
 	Parts  []ComposedPart
 	// NotEnforced lists the rules that Text leaves out, because the sandbox cannot enforce them.
 	NotEnforced []NotEnforced
+	// Denied lists the folders that Text closes, for a sandbox that gives the folders of the
+	// agent spec with no policy decision.
+	Denied []Denied
 }
 
 // PodPlan is how a sandbox that runs inside the agent's pod wants that pod.
@@ -88,6 +98,8 @@ type PodPlan struct {
 	Claims []corev1.PersistentVolumeClaim
 	// Workload is WorkloadStatefulSet or WorkloadSandbox.
 	Workload string
+	// NotEnforced lists the rules that the sandbox cannot enforce for the spec of this agent.
+	NotEnforced []NotEnforced
 	// Egress, when it is set, is every destination that the pod can reach. The operator writes a
 	// NetworkPolicy from it. Nil means that the sandbox itself controls the network.
 	Egress *[]networkingv1.NetworkPolicyEgressRule

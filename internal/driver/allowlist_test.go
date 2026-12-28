@@ -23,12 +23,17 @@ import (
 	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
 )
 
+const (
+	guardName = "guard"
+	webName   = "web"
+)
+
 func TestComposeAllowList(t *testing.T) {
-	own := PolicyPart{Name: "web", Rules: &agentsv1alpha1.Rules{
+	own := PolicyPart{Name: webName, Rules: &agentsv1alpha1.Rules{
 		Network: &agentsv1alpha1.NetworkRules{Allow: []agentsv1alpha1.Host{"Example.com", "*.python.org", "api.evil.example"}},
 		Files:   &agentsv1alpha1.FileRules{Read: []agentsv1alpha1.AbsolutePath{"/data"}, Write: []agentsv1alpha1.AbsolutePath{"/out"}},
 	}}
-	guard := PolicyPart{Name: "guard", Guard: true, Rules: &agentsv1alpha1.Rules{
+	guard := PolicyPart{Name: guardName, Guard: true, Rules: &agentsv1alpha1.Rules{
 		Network:  &agentsv1alpha1.NetworkRules{Allow: []agentsv1alpha1.Host{"opened-by-guard.example"}, Block: []agentsv1alpha1.Host{"evil.example", "docs.python.org"}},
 		Files:    &agentsv1alpha1.FileRules{Deny: []agentsv1alpha1.AbsolutePath{"/etc/ssl/private", "/out", "/secret"}},
 		Commands: &agentsv1alpha1.CommandRules{Block: []string{"wget"}},
@@ -39,9 +44,9 @@ func TestComposeAllowList(t *testing.T) {
 		t.Errorf("text = %s, want %s", full.Text, want)
 	}
 	wantMissed := []NotEnforced{
-		{Policy: "guard", Rule: "commands", Guard: true},
-		{Policy: "guard", Rule: "network.block docs.python.org", Guard: true},
-		{Policy: "guard", Rule: "files.deny /etc/ssl/private", Guard: true},
+		{Policy: guardName, Rule: "commands", Guard: true},
+		{Policy: guardName, Rule: "network.block docs.python.org", Guard: true},
+		{Policy: guardName, Rule: "files.deny /etc/ssl/private", Guard: true},
 	}
 	if !reflect.DeepEqual(full.NotEnforced, wantMissed) {
 		t.Errorf("not enforced = %v, want %v", full.NotEnforced, wantMissed)
@@ -50,15 +55,20 @@ func TestComposeAllowList(t *testing.T) {
 		t.Errorf("digest or parts are wrong: %+v", full)
 	}
 
-	plain := ComposeAllowList([]PolicyPart{own, {Name: "native", Text: "anything"}}, AllowListSupport{})
+	plain := ComposeAllowList([]PolicyPart{own, {Name: "text", Text: "anything"}}, AllowListSupport{})
 	if want := `{"allow":["api.evil.example","example.com"]}`; plain.Text != want {
 		t.Errorf("text = %s, want %s", plain.Text, want)
 	}
 	wantMissed = []NotEnforced{
-		{Policy: "web", Rule: "network.allow *.python.org"}, {Policy: "web", Rule: "files"}, {Policy: "native", Rule: "native"},
+		{Policy: webName, Rule: "network.allow *.python.org"}, {Policy: webName, Rule: "files"}, {Policy: "text", Rule: RuleNative},
 	}
 	if !reflect.DeepEqual(plain.NotEnforced, wantMissed) {
 		t.Errorf("not enforced = %v, want %v", plain.NotEnforced, wantMissed)
+	}
+
+	byAddress := ComposeAllowList([]PolicyPart{own, guard}, AllowListSupport{ByAddress: true})
+	if want := `{"allow":["example.com"],"block":["docs.python.org","evil.example"]}`; byAddress.Text != want {
+		t.Errorf("text = %s, want %s", byAddress.Text, want)
 	}
 
 	if empty := ComposeAllowList(nil, AllowListSupport{}); empty.Text != `{"allow":[]}` {

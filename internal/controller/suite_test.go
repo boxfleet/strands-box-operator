@@ -37,10 +37,10 @@ import (
 	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
-	// +kubebuilder:scaffold:imports
 	"github.com/strands-agents/box/operator/internal/boxdriver"
 	"github.com/strands-agents/box/operator/internal/driver"
 	"github.com/strands-agents/box/operator/internal/drivers"
+	// +kubebuilder:scaffold:imports
 )
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to

@@ -119,7 +119,7 @@ func sandboxName(agent *agentsv1alpha1.Agent) string {
 func spec(agent *agentsv1alpha1.Agent, list driver.AllowList, digest string) (Spec, error) {
 	files := agent.Spec.Filesystem
 	if len(files.Read)+len(files.Write)+len(files.Exec)+len(files.Deny) > 0 {
-		return Spec{}, errors.New("Modal has no rule for a file: remove spec.filesystem")
+		return Spec{}, errors.New("the modal driver has no rule for a file: remove spec.filesystem")
 	}
 	out := Spec{Name: sandboxName(agent), Image: agent.Spec.Image, Command: agent.Spec.Command, Env: map[string]string{}, Sites: list.Allow}
 	for _, variable := range agent.Spec.Env {

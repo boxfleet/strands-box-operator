@@ -31,9 +31,20 @@ import (
 	"github.com/strands-agents/box/operator/test/utils"
 )
 
+// imageTag lets two runs on one machine build their images under two names.
+func imageTag() string {
+	if tag := os.Getenv("E2E_IMAGE_TAG"); tag != "" {
+		return tag
+	}
+	return "e2e"
+}
+
+var (
+	managerImage = "example.com/box-operator:" + imageTag()
+	runtimeImage = "example.com/box-runtime:" + imageTag()
+)
+
 const (
-	managerImage     = "example.com/box-operator:e2e"
-	runtimeImage     = "example.com/box-runtime:e2e"
 	releaseName      = "box-operator"
 	releaseNamespace = "box-operator-system"
 

@@ -53,7 +53,7 @@ func TestPlan(t *testing.T) {
 	if len(egress) != 2 || len(egress[0].Ports) != 2 {
 		t.Fatalf("the agent must reach the DNS of the cluster and the sites, and no other destination: %+v", egress)
 	}
-	var blocks []string
+	blocks := make([]string, 0, len(egress[1].To))
 	for _, peer := range egress[1].To {
 		blocks = append(blocks, peer.IPBlock.CIDR)
 	}
@@ -63,6 +63,32 @@ func TestPlan(t *testing.T) {
 	container := plan.Pod.Containers[0].SecurityContext
 	if *container.AllowPrivilegeEscalation || *container.Privileged || !*plan.Pod.SecurityContext.RunAsNonRoot {
 		t.Error("the pod must not be privileged")
+	}
+
+	addresses := map[string][]string{"www.python.org": {"151.101.0.223", "151.101.64.223"}, "pypi.org": {"151.101.0.223"}}
+	d.Resolve = func(_ context.Context, host string) ([]string, error) { return addresses[host], nil }
+	cidrs := func(parts ...driver.PolicyPart) []string {
+		t.Helper()
+		plan, err := d.Plan(agent, d.Compose(parts), "coder-box")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, rule := range (*plan.Egress)[1:] {
+			for _, peer := range rule.To {
+				out = append(out, peer.IPBlock.CIDR)
+			}
+		}
+		return out
+	}
+	python := driver.PolicyPart{Name: "web", Rules: &agentsv1alpha1.Rules{Network: &agentsv1alpha1.NetworkRules{Allow: []agentsv1alpha1.Host{"www.python.org"}}}}
+	noPypi := driver.PolicyPart{Name: "guard", Guard: true, Rules: &agentsv1alpha1.Rules{Network: &agentsv1alpha1.NetworkRules{Block: []agentsv1alpha1.Host{"pypi.org"}}}}
+	if got := cidrs(python, noPypi); len(got) != 1 || got[0] != "151.101.64.223/32" {
+		t.Errorf("an open site must lose the address that it shares with a blocked name: %v", got)
+	}
+	addresses["www.python.org"] = []string{"198.51.100.9"}
+	if got := cidrs(python, noPypi); len(got) != 1 || got[0] != "198.51.100.9/32" {
+		t.Errorf("the next plan must follow the new addresses of a site: %v", got)
 	}
 
 	closed, err := d.Plan(agent, d.Compose(nil), "coder-box")

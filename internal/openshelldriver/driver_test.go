@@ -60,6 +60,8 @@ func (c configCalls) Update(_ context.Context, _ string, update *types.ConfigUpd
 func (g *gateway) Policy() v1.PolicyInterface { return policyCalls{g: g} }
 func (g *gateway) Config() v1.ConfigInterface { return configCalls{g: g} }
 
+const site = "example.com"
+
 func TestApply(t *testing.T) {
 	ctx := context.Background()
 	g := &gateway{Client: fake.NewClient(), status: types.PolicyLoadStatusLoaded}
@@ -93,7 +95,7 @@ func TestApply(t *testing.T) {
 		return sandbox
 	}
 
-	first := policy("example.com", "*.python.org")
+	first := policy(site, "*.python.org")
 	if state := apply(first, true); state.Digest != "" {
 		t.Errorf("the first call must create the sandbox and report no loaded policy: %+v", state)
 	}
@@ -104,7 +106,7 @@ func TestApply(t *testing.T) {
 	if files := created.Spec.Policy.Filesystem; files == nil || files.ReadWrite[len(files.ReadWrite)-1] != "/out" {
 		t.Errorf("the sandbox must open /out for writes: %+v", files)
 	}
-	if !opens(created.Spec.Policy, []string{"*.python.org", "example.com"}) {
+	if !opens(created.Spec.Policy, []string{"*.python.org", site}) {
 		t.Errorf("the sandbox must open the two sites: %+v", created.Spec.Policy.NetworkPolicies)
 	}
 
@@ -114,12 +116,12 @@ func TestApply(t *testing.T) {
 	}
 
 	g.policy.NetworkPolicies["added-in-the-gateway"] = types.NetworkPolicyRule{}
-	if state := apply(first, true); state.Digest != "" || g.updates != 1 || !opens(g.policy, []string{"*.python.org", "example.com"}) {
+	if state := apply(first, true); state.Digest != "" || g.updates != 1 || !opens(g.policy, []string{"*.python.org", site}) {
 		t.Errorf("the operator must remove a rule that it did not write: %+v, updates %d", state, g.updates)
 	}
 
-	second := policy("example.com")
-	if state := apply(second, true); state.Digest != "" || g.updates != 2 || !opens(g.policy, []string{"example.com"}) {
+	second := policy(site)
+	if state := apply(second, true); state.Digest != "" || g.updates != 2 || !opens(g.policy, []string{site}) {
 		t.Errorf("a policy change must go to the gateway: %+v, updates %d", state, g.updates)
 	}
 	g.status = types.PolicyLoadStatusFailed

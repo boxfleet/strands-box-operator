@@ -25,6 +25,14 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - namespaces
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - pods
   verbs:
   - create
@@ -33,6 +41,53 @@ rules:
   - list
   - patch
   - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agentpolicies
+  - sandboxclasses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agentpolicies/status
+  - agents/status
+  - sandboxclasses/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agentreports
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agents
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agents/finalizers
+  verbs:
+  - update
 - apiGroups:
   - agents.x-k8s.io
   resources:
@@ -104,3 +159,8 @@ rules:
   verbs:
   - create
   - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch

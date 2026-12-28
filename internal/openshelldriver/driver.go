@@ -109,7 +109,7 @@ func texts(paths []agentsv1alpha1.AbsolutePath) []string {
 func spec(agent *agentsv1alpha1.Agent, list driver.AllowList) (*types.SandboxSpec, string, error) {
 	files := agent.Spec.Filesystem
 	if len(files.Deny) > 0 {
-		return nil, "", errors.New("OpenShell cannot close a folder: remove spec.filesystem.deny")
+		return nil, "", errors.New("the openshell driver cannot close a folder: remove spec.filesystem.deny")
 	}
 	out := &types.SandboxSpec{
 		Command:     agent.Spec.Command,

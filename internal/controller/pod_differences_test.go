@@ -29,13 +29,14 @@ import (
 
 const (
 	meshVolume         = "mesh"
+	agentsNamespace    = "agents"
 	variablesChanged   = "the variables of the container box"
 	mountsOfBoxChanged = "the mounts of the container box"
 )
 
 func TestPodDifferences(t *testing.T) {
 	box := &boxv1alpha1.Box{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agents", Name: agentName},
+		ObjectMeta: metav1.ObjectMeta{Namespace: agentsNamespace, Name: agentName},
 		Spec:       boxv1alpha1.BoxSpec{Image: agentImage, Command: []string{agentCommand}, State: boxv1alpha1.VolumeSpec{Ephemeral: true}},
 	}
 	wanted, _ := boxdriver.New(testRuntimeImage).Pod(agentOfBox(box), configMapName(box.Name))

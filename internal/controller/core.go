@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,7 +111,7 @@ func (c *Core) run(ctx context.Context, s *subject) (ctrl.Result, error) {
 
 	status.NotEnforced = nil
 	var unguarded []string
-	for _, rule := range policy.composed.NotEnforced {
+	for _, rule := range slices.Concat(policy.composed.NotEnforced, plan.NotEnforced) {
 		status.NotEnforced = append(status.NotEnforced, agentsv1alpha1.NotEnforcedRule{Policy: rule.Policy, Rule: rule.Rule, Guard: rule.Guard})
 		if rule.Guard {
 			unguarded = append(unguarded, rule.Policy+" ("+rule.Rule+")")

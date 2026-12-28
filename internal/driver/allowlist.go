@@ -25,6 +25,8 @@ import (
 // AllowList is the policy of a sandbox type that closes everything and opens a list.
 type AllowList struct {
 	Allow []string `json:"allow"`
+	// Block holds the blocked names for a sandbox that opens addresses and not names.
+	Block []string `json:"block,omitempty"`
 	Read  []string `json:"read,omitempty"`
 	Write []string `json:"write,omitempty"`
 }
@@ -33,6 +35,9 @@ type AllowList struct {
 type AllowListSupport struct {
 	// Wildcards is true when the sandbox can open "*.example.com".
 	Wildcards bool
+	// ByAddress is true when the sandbox opens the addresses of a site. The list then keeps
+	// each blocked name, so the sandbox can close an address that an open site shares with it.
+	ByAddress bool
 	// Files is true when the sandbox can open folders.
 	Files bool
 	// OpenPaths are the folders that the sandbox opens for every agent.
@@ -46,8 +51,81 @@ func hostCovers(block, host string) bool {
 	return host == block || strings.HasSuffix(host, "."+block)
 }
 
-func pathCovers(parent, path string) bool {
+// PathCovers is true when a path is a folder or below it.
+func PathCovers(parent, path string) bool {
 	return path == parent || strings.HasPrefix(path, strings.TrimSuffix(parent, "/")+"/")
+}
+
+// The names of the rules that an allow list cannot express, as the status of an agent shows them.
+const (
+	RuleNative   = "native"
+	RuleFiles    = "files"
+	RuleCommands = "commands"
+)
+
+// closed is one name or folder that a policy closes.
+type closed struct {
+	subject string
+	part    PolicyPart
+}
+
+func (c closed) missed(rule string) NotEnforced {
+	return NotEnforced{Policy: c.part.Name, Rule: rule + " " + c.subject, Guard: c.part.Guard}
+}
+
+// read returns what one policy opens, the names and the folders that it closes, and its rules
+// that the list cannot express.
+func (support AllowListSupport) read(part PolicyPart) (own AllowList, hosts, folders []closed, missed []string) {
+	if part.Text != "" {
+		missed = append(missed, RuleNative)
+	}
+	rules := part.Rules
+	if rules == nil {
+		return own, nil, nil, missed
+	}
+	if rules.Network != nil {
+		for _, host := range rules.Network.Allow {
+			if strings.HasPrefix(string(host), "*.") && !support.Wildcards {
+				missed = append(missed, "network.allow "+string(host))
+				continue
+			}
+			own.Allow = append(own.Allow, strings.ToLower(string(host)))
+		}
+		for _, host := range rules.Network.Block {
+			hosts = append(hosts, closed{strings.ToLower(string(host)), part})
+		}
+	}
+	if files := rules.Files; files != nil && support.Files {
+		for _, path := range files.Read {
+			own.Read = append(own.Read, string(path))
+		}
+		for _, path := range files.Write {
+			own.Write = append(own.Write, string(path))
+		}
+		for _, path := range files.Deny {
+			folders = append(folders, closed{string(path), part})
+		}
+	} else if files != nil && len(files.Read)+len(files.Write)+len(files.Deny) > 0 {
+		missed = append(missed, RuleFiles)
+	}
+	if rules.Commands != nil && len(rules.Commands.Block) > 0 {
+		missed = append(missed, RuleCommands)
+	}
+	slices.Sort(own.Allow)
+	return own, hosts, folders, missed
+}
+
+// open returns each entry once, in order, without the entries that a policy closes.
+func open(entries []string, closes []closed, covers func(parent, entry string) bool) []string {
+	out := []string{}
+	for _, entry := range entries {
+		isClosed := slices.ContainsFunc(closes, func(c closed) bool { return covers(c.subject, entry) })
+		if !isClosed && !slices.Contains(out, entry) {
+			out = append(out, entry)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // ComposeAllowList returns the sites and the folders that the agent can use: each one that a
@@ -56,54 +134,13 @@ func pathCovers(parent, path string) bool {
 func ComposeAllowList(parts []PolicyPart, support AllowListSupport) Policy {
 	var policy Policy
 	var total AllowList
-	type block struct {
-		host string
-		part PolicyPart
-	}
-	var blocks []block
-	var denies []block
+	var hosts, folders []closed
 	for _, part := range parts {
-		miss := func(rule string) {
+		own, closedHosts, closedFolders, missed := support.read(part)
+		for _, rule := range missed {
 			policy.NotEnforced = append(policy.NotEnforced, NotEnforced{Policy: part.Name, Rule: rule, Guard: part.Guard})
 		}
-		var own AllowList
-		if part.Text != "" {
-			miss("native")
-		}
-		if rules := part.Rules; rules != nil {
-			if rules.Network != nil {
-				for _, host := range rules.Network.Allow {
-					if strings.HasPrefix(string(host), "*.") && !support.Wildcards {
-						miss("network.allow " + string(host))
-						continue
-					}
-					own.Allow = append(own.Allow, strings.ToLower(string(host)))
-				}
-				for _, host := range rules.Network.Block {
-					blocks = append(blocks, block{strings.ToLower(string(host)), part})
-				}
-			}
-			if rules.Files != nil {
-				if !support.Files && len(rules.Files.Read)+len(rules.Files.Write)+len(rules.Files.Deny) > 0 {
-					miss("files")
-				}
-				if support.Files {
-					for _, path := range rules.Files.Read {
-						own.Read = append(own.Read, string(path))
-					}
-					for _, path := range rules.Files.Write {
-						own.Write = append(own.Write, string(path))
-					}
-					for _, path := range rules.Files.Deny {
-						denies = append(denies, block{string(path), part})
-					}
-				}
-			}
-			if rules.Commands != nil && len(rules.Commands.Block) > 0 {
-				miss("commands")
-			}
-		}
-		slices.Sort(own.Allow)
+		hosts, folders = append(hosts, closedHosts...), append(folders, closedFolders...)
 		text, _ := json.Marshal(own)
 		policy.Parts = append(policy.Parts, ComposedPart{Name: part.Name, Digest: Digest(string(text))})
 		// A guard only forbids, so its allow list opens nothing.
@@ -114,40 +151,29 @@ func ComposeAllowList(parts []PolicyPart, support AllowListSupport) Policy {
 		}
 	}
 
-	effective := AllowList{Allow: []string{}}
-	for _, host := range total.Allow {
-		blocked := slices.ContainsFunc(blocks, func(b block) bool { return hostCovers(b.host, host) })
-		if !blocked && !slices.Contains(effective.Allow, host) {
-			effective.Allow = append(effective.Allow, host)
-		}
+	effective := AllowList{Allow: open(total.Allow, hosts, hostCovers)}
+	if len(total.Read) > 0 {
+		effective.Read = open(total.Read, folders, PathCovers)
 	}
-	slices.Sort(effective.Allow)
-	for _, b := range blocks {
+	if len(total.Write) > 0 {
+		effective.Write = open(total.Write, folders, PathCovers)
+	}
+	for _, block := range hosts {
 		// The list cannot close one name inside an open wildcard.
-		if slices.ContainsFunc(effective.Allow, func(host string) bool { return hostCovers(host, b.host) }) {
-			policy.NotEnforced = append(policy.NotEnforced, NotEnforced{Policy: b.part.Name, Rule: "network.block " + b.host, Guard: b.part.Guard})
+		if slices.ContainsFunc(effective.Allow, func(host string) bool { return hostCovers(host, block.subject) }) {
+			policy.NotEnforced = append(policy.NotEnforced, block.missed("network.block"))
+		}
+		exact := !strings.HasPrefix(block.subject, "*.")
+		if support.ByAddress && exact && len(effective.Allow) > 0 && !slices.Contains(effective.Block, block.subject) {
+			effective.Block = append(effective.Block, block.subject)
 		}
 	}
-	denied := func(path string) bool {
-		return slices.ContainsFunc(denies, func(d block) bool { return pathCovers(d.host, path) })
-	}
-	for _, path := range total.Read {
-		if !denied(path) && !slices.Contains(effective.Read, path) {
-			effective.Read = append(effective.Read, path)
-		}
-	}
-	for _, path := range total.Write {
-		if !denied(path) && !slices.Contains(effective.Write, path) {
-			effective.Write = append(effective.Write, path)
-		}
-	}
-	slices.Sort(effective.Read)
-	slices.Sort(effective.Write)
-	open := slices.Concat(support.OpenPaths, effective.Read, effective.Write)
-	for _, d := range denies {
+	slices.Sort(effective.Block)
+	given := slices.Concat(support.OpenPaths, effective.Read, effective.Write)
+	for _, deny := range folders {
 		// The list cannot close one folder inside an open folder.
-		if slices.ContainsFunc(open, func(path string) bool { return pathCovers(path, d.host) }) {
-			policy.NotEnforced = append(policy.NotEnforced, NotEnforced{Policy: d.part.Name, Rule: "files.deny " + d.host, Guard: d.part.Guard})
+		if slices.ContainsFunc(given, func(path string) bool { return PathCovers(path, deny.subject) }) {
+			policy.NotEnforced = append(policy.NotEnforced, deny.missed("files.deny"))
 		}
 	}
 

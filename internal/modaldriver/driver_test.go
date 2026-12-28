@@ -59,6 +59,8 @@ func (f *fakeModal) Terminate(_ context.Context, id string) error {
 	return nil
 }
 
+const site = "example.com"
+
 func TestApply(t *testing.T) {
 	ctx := context.Background()
 	modal := &fakeModal{sandboxes: map[string]*Sandbox{}, sites: map[string][]string{}}
@@ -79,19 +81,19 @@ func TestApply(t *testing.T) {
 		return state
 	}
 
-	first := policy("example.com", "*.python.org")
+	first := policy(site, "*.python.org")
 	if state := apply(first, true); state.ID != "team-coder" || !state.Ready || state.Digest != first.Digest {
 		t.Errorf("the first call must create the sandbox under the policy: %+v", state)
 	}
-	if want := []string{"*.python.org", "example.com"}; !reflect.DeepEqual(modal.sites["team-coder"], want) {
+	if want := []string{"*.python.org", site}; !reflect.DeepEqual(modal.sites["team-coder"], want) {
 		t.Errorf("sites = %v, want %v", modal.sites["team-coder"], want)
 	}
 
-	second := policy("example.com")
+	second := policy(site)
 	if state := apply(second, true); state.Digest != second.Digest || modal.created != 1 {
 		t.Errorf("a policy change must reach the running sandbox: %+v, created %d", state, modal.created)
 	}
-	if want := []string{"example.com"}; !reflect.DeepEqual(modal.sites["team-coder"], want) {
+	if want := []string{site}; !reflect.DeepEqual(modal.sites["team-coder"], want) {
 		t.Errorf("sites = %v, want %v", modal.sites["team-coder"], want)
 	}
 
@@ -101,6 +103,15 @@ func TestApply(t *testing.T) {
 	}
 	if state := apply(second, true); state.ID == "" || modal.created != 2 {
 		t.Errorf("the next call must create the sandbox again: %+v", state)
+	}
+
+	// Modal ends a sandbox after 24 hours at most.
+	delete(modal.sandboxes, "team-coder")
+	if state := apply(second, true); state.Digest != second.Digest || modal.created != 3 {
+		t.Errorf("a sandbox that Modal ended must start again under the same policy: %+v", state)
+	}
+	if want := []string{site}; !reflect.DeepEqual(modal.sites["team-coder"], want) {
+		t.Errorf("sites = %v, want %v", modal.sites["team-coder"], want)
 	}
 
 	if state := apply(second, false); state.ID != "" || len(modal.sandboxes) != 0 {

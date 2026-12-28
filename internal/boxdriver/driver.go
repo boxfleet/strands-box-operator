@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -152,16 +153,22 @@ func Permits(text string) bool {
 func (d *Driver) Compose(parts []driver.PolicyPart) driver.Policy {
 	texts := make([]driver.PolicyPart, 0, len(parts))
 	composed := make([]driver.ComposedPart, 0, len(parts))
+	var denied []driver.Denied
 	for _, part := range parts {
 		text := part.Text
 		if rules := boxconfig.FromRules(part.Rules); rules != "" {
 			text = strings.TrimSuffix(rules+"\n\n"+text, "\n\n")
 		}
 		texts = append(texts, driver.PolicyPart{Name: part.Name, Text: text})
+		if part.Rules != nil && part.Rules.Files != nil {
+			for _, path := range part.Rules.Files.Deny {
+				denied = append(denied, driver.Denied{Policy: part.Name, Path: string(path), Guard: part.Guard})
+			}
+		}
 		composed = append(composed, driver.ComposedPart{Name: part.Name, Digest: driver.Digest(text)})
 	}
 	text := boxconfig.Compose(texts)
-	return driver.Policy{Text: text, Digest: driver.Digest(text), Parts: composed}
+	return driver.Policy{Text: text, Digest: driver.Digest(text), Parts: composed, Denied: denied}
 }
 
 // Plan renders box.toml and the pod. The policy file is in the ConfigMap, so a new policy reaches
@@ -172,12 +179,25 @@ func (d *Driver) Plan(agent *agentsv1alpha1.Agent, policy driver.Policy, configM
 		return driver.PodPlan{}, err
 	}
 	pod, claims := d.Pod(agent, configMap)
+	// Box asks the policy about a file in its own shell only. A program that the agent starts
+	// uses the folders of the spec with no policy decision, so a rule cannot close such a folder.
+	files := agent.Spec.Filesystem
+	var missed []driver.NotEnforced
+	for _, denied := range policy.Denied {
+		for _, given := range slices.Concat(files.Read, files.Write, files.Exec) {
+			if driver.PathCovers(string(given), denied.Path) || driver.PathCovers(denied.Path, string(given)) {
+				missed = append(missed, driver.NotEnforced{Policy: denied.Policy, Rule: "files.deny " + denied.Path, Guard: denied.Guard})
+				break
+			}
+		}
+	}
 	return driver.PodPlan{
-		Files:    map[string]string{boxconfig.ConfigFile: boxToml, boxconfig.PolicyFile: policy.Text},
-		Hash:     driver.Hash(boxToml, d.RuntimeImage),
-		Pod:      pod,
-		Claims:   claims,
-		Workload: d.Workload,
+		NotEnforced: missed,
+		Files:       map[string]string{boxconfig.ConfigFile: boxToml, boxconfig.PolicyFile: policy.Text},
+		Hash:        driver.Hash(boxToml, d.RuntimeImage),
+		Pod:         pod,
+		Claims:      claims,
+		Workload:    d.Workload,
 	}, nil
 }
 

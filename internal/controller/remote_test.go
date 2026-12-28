@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -35,6 +36,16 @@ import (
 type hostedService struct {
 	mu        sync.Mutex
 	sandboxes map[string]string
+	// down is true while the service refuses each call.
+	down bool
+}
+
+var errDown = errors.New("the service is down")
+
+func (h *hostedService) setDown(down bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.down = down
 }
 
 var hosted = &hostedService{sandboxes: map[string]string{}}
@@ -49,6 +60,9 @@ func (h *hostedService) Apply(_ context.Context, agent *agentsv1alpha1.Agent, po
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	key := agent.Namespace + "/" + agent.Name
+	if h.down {
+		return driver.RemoteState{}, errDown
+	}
 	if !run {
 		delete(h.sandboxes, key)
 		return driver.RemoteState{}, nil
@@ -60,6 +74,9 @@ func (h *hostedService) Apply(_ context.Context, agent *agentsv1alpha1.Agent, po
 func (h *hostedService) Delete(_ context.Context, agent *agentsv1alpha1.Agent) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.down {
+		return errDown
+	}
 	delete(h.sandboxes, agent.Namespace+"/"+agent.Name)
 	return nil
 }
@@ -82,7 +99,7 @@ var _ = Describe("Agent in a hosted sandbox service", func() {
 		class := &agentsv1alpha1.SandboxClass{
 			ObjectMeta: metav1.ObjectMeta{Name: "hosted-" + namespace},
 			Spec: agentsv1alpha1.SandboxClassSpec{Driver: agentsv1alpha1.DriverModal, Modal: &agentsv1alpha1.ModalSettings{
-				App: "agents", TokenSecretRef: agentsv1alpha1.SecretReference{Namespace: namespace, Name: "modal"},
+				App: agentsNamespace, TokenSecretRef: agentsv1alpha1.SecretReference{Namespace: namespace, Name: "modal"},
 			}},
 		}
 		Expect(k8sClient.Create(ctx, class)).To(Succeed())
@@ -92,7 +109,7 @@ var _ = Describe("Agent in a hosted sandbox service", func() {
 		})
 		agent := newAgent(namespace, class.Name, "sites-"+namespace)
 
-		Eventually(agentCondition(agent, agentsv1alpha1.AgentConditionReady)).Should(Equal("True/" + agentsv1alpha1.AgentReasonRunning))
+		Eventually(agentReady(agent)).Should(Equal("True/" + agentsv1alpha1.AgentReasonRunning))
 		Expect(hosted.policyOf(agent)()).To(Equal(`{"allow":["example.com","pypi.org"]}`))
 		running := agentNow(agent)
 		Expect(running.Status.SandboxID).To(Equal("sb-" + agentName))
@@ -114,7 +131,7 @@ var _ = Describe("Agent in a hosted sandbox service", func() {
 			NamespaceSelector: selector,
 			Rules:             &agentsv1alpha1.Rules{Commands: &agentsv1alpha1.CommandRules{Block: []string{"wget"}}},
 		})
-		Eventually(agentCondition(agent, agentsv1alpha1.AgentConditionReady)).Should(Equal("False/" + agentsv1alpha1.AgentReasonRulesNotEnforced))
+		Eventually(agentReady(agent)).Should(Equal("False/" + agentsv1alpha1.AgentReasonRulesNotEnforced))
 		Expect(hosted.policyOf(agent)()).To(Equal("no sandbox"))
 		Expect(k8sClient.Delete(ctx, commands)).To(Succeed())
 		Eventually(hosted.policyOf(agent)).Should(Equal(`{"allow":["example.com"]}`))
@@ -123,6 +140,73 @@ var _ = Describe("Agent in a hosted sandbox service", func() {
 		Eventually(func() bool {
 			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(agent), &agentsv1alpha1.Agent{}))
 		}).Should(BeTrue())
+		Expect(hosted.policyOf(agent)()).To(Equal("no sandbox"))
+	})
+
+	hostedClass := func(namespace string) *agentsv1alpha1.SandboxClass {
+		class := &agentsv1alpha1.SandboxClass{
+			ObjectMeta: metav1.ObjectMeta{Name: "hosted-" + namespace},
+			Spec: agentsv1alpha1.SandboxClassSpec{Driver: agentsv1alpha1.DriverModal, Modal: &agentsv1alpha1.ModalSettings{
+				App: agentsNamespace, TokenSecretRef: agentsv1alpha1.SecretReference{Namespace: namespace, Name: "modal"},
+			}},
+		}
+		Expect(k8sClient.Create(ctx, class)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, class) })
+		return class
+	}
+	setClass := func(agent *agentsv1alpha1.Agent, class string) {
+		current := agentNow(agent)
+		current.Spec.SandboxClassName = class
+		Expect(k8sClient.Update(ctx, current)).To(Succeed())
+	}
+	// The test cluster has no garbage collector, so a deleted StatefulSet stays with a deletion time.
+	podWorkload := func(agent *agentsv1alpha1.Agent) func() string {
+		return func() string {
+			statefulSet := &appsv1.StatefulSet{}
+			err := k8sClient.Get(ctx, client.ObjectKeyFromObject(agent), statefulSet)
+			switch {
+			case apierrors.IsNotFound(err) || (err == nil && statefulSet.DeletionTimestamp != nil):
+				return "removed"
+			case err != nil:
+				return err.Error()
+			}
+			return "present"
+		}
+	}
+
+	It("leaves one sandbox when an agent moves between a pod class and a hosted class", func() {
+		namespace := newNamespace()
+		pods := newClass("pods-"+namespace, nil)
+		service := hostedClass(namespace)
+		agent := newAgent(namespace, pods.Name)
+		Eventually(podWorkload(agent)).Should(Equal("present"))
+		Expect(hosted.policyOf(agent)()).To(Equal("no sandbox"))
+
+		setClass(agent, service.Name)
+		Eventually(hosted.policyOf(agent)).Should(Equal(`{"allow":[]}`))
+		Eventually(podWorkload(agent)).Should(Equal("removed"))
+		Eventually(func() string { return agentNow(agent).Status.SandboxID }).Should(Equal("sb-" + agentName))
+
+		setClass(agent, pods.Name)
+		Eventually(hosted.policyOf(agent)).Should(Equal("no sandbox"))
+		Eventually(func() string { return agentNow(agent).Status.SandboxID }).Should(BeEmpty())
+	})
+
+	It("keeps a deleted agent until the service has removed its sandbox", func() {
+		namespace := newNamespace()
+		agent := newAgent(namespace, hostedClass(namespace).Name)
+		Eventually(agentReady(agent)).Should(Equal("True/" + agentsv1alpha1.AgentReasonRunning))
+
+		hosted.setDown(true)
+		DeferCleanup(func() { hosted.setDown(false) })
+		Expect(k8sClient.Delete(ctx, agent)).To(Succeed())
+		Consistently(func() error { return k8sClient.Get(ctx, client.ObjectKeyFromObject(agent), &agentsv1alpha1.Agent{}) }, "3s").Should(Succeed())
+		Expect(hosted.policyOf(agent)()).NotTo(Equal("no sandbox"))
+
+		hosted.setDown(false)
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(agent), &agentsv1alpha1.Agent{}))
+		}, "30s").Should(BeTrue())
 		Expect(hosted.policyOf(agent)()).To(Equal("no sandbox"))
 	})
 })

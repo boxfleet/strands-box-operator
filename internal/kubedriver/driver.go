@@ -40,6 +40,7 @@ import (
 
 const (
 	containerName = "agent"
+	workspace     = "workspace"
 	workspaceDir  = "/workspace"
 	// PolicyFile holds the sites that the NetworkPolicy of the agent permits.
 	PolicyFile = "policy.json"
@@ -82,7 +83,7 @@ func (d *Driver) Name() string {
 // NetworkPolicy cannot allow a name with a wildcard, and Kubernetes has no rule for a file or a
 // program, so those rules are not enforced.
 func (d *Driver) Compose(parts []driver.PolicyPart) driver.Policy {
-	return driver.ComposeAllowList(parts, driver.AllowListSupport{})
+	return driver.ComposeAllowList(parts, driver.AllowListSupport{ByAddress: true})
 }
 
 // Plan returns the pod of the agent and the egress rules of its NetworkPolicy: the cluster DNS and
@@ -106,23 +107,43 @@ func (d *Driver) Plan(agent *agentsv1alpha1.Agent, policy driver.Policy, configM
 	var peers []networkingv1.NetworkPolicyPeer
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for _, host := range allowed.Allow {
+	resolve := func(host string) ([]string, error) {
 		addresses, err := d.Resolve(ctx, host)
+		if missing, ok := errors.AsType[*net.DNSError](err); ok && missing.IsNotFound {
+			return nil, nil
+		}
 		if err != nil {
-			var missing *net.DNSError
-			if errors.As(err, &missing) && missing.IsNotFound {
-				continue
-			}
-			return driver.PodPlan{}, errors.New("the operator cannot find the addresses of " + host + ": " + err.Error())
+			return nil, errors.New("the operator cannot find the addresses of " + host + ": " + err.Error())
 		}
-		slices.Sort(addresses)
-		for _, address := range slices.Compact(addresses) {
-			bits := "/32"
-			if strings.Contains(address, ":") {
-				bits = "/128"
-			}
-			peers = append(peers, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: address + bits}})
+		return addresses, nil
+	}
+	// A block wins: an open site loses each address that it shares with a blocked name.
+	var closed []string
+	for _, host := range allowed.Block {
+		addresses, err := resolve(host)
+		if err != nil {
+			return driver.PodPlan{}, err
 		}
+		closed = append(closed, addresses...)
+	}
+	var open []string
+	for _, host := range allowed.Allow {
+		addresses, err := resolve(host)
+		if err != nil {
+			return driver.PodPlan{}, err
+		}
+		open = append(open, addresses...)
+	}
+	slices.Sort(open)
+	for _, address := range slices.Compact(open) {
+		if slices.Contains(closed, address) {
+			continue
+		}
+		bits := "/32"
+		if strings.Contains(address, ":") {
+			bits = "/128"
+		}
+		peers = append(peers, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: address + bits}})
 	}
 	if len(peers) > 0 {
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: peers})
@@ -157,7 +178,7 @@ func (d *Driver) Plan(agent *agentsv1alpha1.Agent, policy driver.Policy, configM
 				AllowPrivilegeEscalation: new(false),
 				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 			},
-			VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: workspaceDir}},
+			VolumeMounts: []corev1.VolumeMount{{Name: workspace, MountPath: workspaceDir}},
 		}},
 	}
 	if d.RuntimeClassName != "" {
@@ -165,10 +186,10 @@ func (d *Driver) Plan(agent *agentsv1alpha1.Agent, policy driver.Policy, configM
 	}
 	var claims []corev1.PersistentVolumeClaim
 	if spec.Workspace == nil || spec.Workspace.Ephemeral {
-		pod.Volumes = []corev1.Volume{{Name: "workspace", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
+		pod.Volumes = []corev1.Volume{{Name: workspace, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 	} else {
 		claims = []corev1.PersistentVolumeClaim{{
-			ObjectMeta: metav1.ObjectMeta{Name: "workspace"},
+			ObjectMeta: metav1.ObjectMeta{Name: workspace},
 			Spec: corev1.PersistentVolumeClaimSpec{
 				AccessModes:      []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 				StorageClassName: spec.Workspace.StorageClassName,

@@ -19,9 +19,7 @@ package main
 import (
 	"crypto/tls"
 	"flag"
-	"fmt"
 	"os"
-	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -82,18 +80,8 @@ func main() {
 	var runtimeImage, workloadMode, appArmorProfile string
 	flag.StringVar(&workloadMode, "workload-mode", driver.WorkloadStatefulSet,
 		"What runs each Box: statefulset, or sandbox for a Sandbox of Agent Sandbox (agents.x-k8s.io).")
-	telemetry := &boxconfig.Telemetry{Headers: map[string]string{}}
-	flag.StringVar(&telemetry.Endpoint, "telemetry-endpoint", os.Getenv("BOX_TELEMETRY_ENDPOINT"),
-		"An OTLP/HTTP address that every Box also sends its records to. Defaults to $BOX_TELEMETRY_ENDPOINT.")
-	flag.Func("telemetry-header", "A name=value header for --telemetry-endpoint. Repeat it for more. "+
-		"A value can hold {box} and {namespace}.", func(header string) error {
-		name, value, found := strings.Cut(header, "=")
-		if !found || name == "" {
-			return fmt.Errorf("%q is not name=value", header)
-		}
-		telemetry.Headers[name] = value
-		return nil
-	})
+	var telemetry boxconfig.TelemetryTargets
+	telemetry.BindFlags(flag.CommandLine, os.Getenv("BOX_TELEMETRY_ENDPOINT"))
 	flag.StringVar(&appArmorProfile, "apparmor-profile", boxdriver.AppArmorUnconfined,
 		"The AppArmor profile of each Box container: Unconfined, RuntimeDefault or localhost/<name>.")
 	flag.StringVar(&runtimeImage, "runtime-image", os.Getenv("BOX_RUNTIME_IMAGE"),

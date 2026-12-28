@@ -2,9 +2,15 @@ name: E2E Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions: {}
+
+# A new push to a pull request makes the run of the push before it useless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test-e2e:
@@ -32,7 +38,18 @@ jobs:
       - name: Verify kind installation
         run: kind version
 
+      # Box puts the agent in a user namespace of its own. Ubuntu confines a user namespace that an
+      # unprivileged process makes, and Box then cannot set it up: "denying setgroups: Permission denied".
+      - name: Let a pod make a user namespace
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Running Test e2e
         run: |
           go mod tidy
           make test-e2e
+
+      - name: Show what AppArmor refused
+        if: failure()
+        run: sudo dmesg | grep -i 'apparmor="DENIED"' | tail -n 20 || true

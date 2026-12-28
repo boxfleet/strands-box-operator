@@ -84,6 +84,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
 			$(KIND) create cluster --name $(KIND_CLUSTER) --kubeconfig $(E2E_KUBECONFIG) ;; \
 	esac
+	@hack/kind-user-namespaces.sh $(KIND_CLUSTER)
 
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
@@ -138,6 +139,8 @@ helm-chart: manifests kustomize ## Regenerate the Helm chart in dist/chart from 
 	kubebuilder edit --plugins=helm/v2-alpha --force
 	# The chart generator writes one Deployment only, so the gateway's comes from hack/chart.
 	cp hack/chart/gateway-deployment.yaml dist/chart/templates/extras/gateway-deployment.yaml
+	# The generator also writes the chart test workflow, which would start for each tag and each branch.
+	perl -0pi -e 's/on:\n  push:\n  pull_request:/on:\n  push:\n    branches: [main]\n  pull_request:/' .github/workflows/test-chart.yml
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.

@@ -113,15 +113,9 @@ type config struct {
 type telemetryTable struct {
 	Kind        string            `toml:"kind"`
 	Destination string            `toml:"destination"`
+	Include     []string          `toml:"include,omitempty"`
+	Accepts     []string          `toml:"accepts,omitempty"`
 	Headers     map[string]string `toml:"headers,omitempty"`
-}
-
-// Telemetry is where every Box of the operator also sends its records, as OTLP over HTTP. It is a
-// setting of the operator: a Box spec cannot name a target.
-type Telemetry struct {
-	Endpoint string
-	// Headers go with each request. A value can hold {agent}, {box} (the same name) and {namespace}.
-	Headers map[string]string
 }
 
 const (
@@ -151,7 +145,7 @@ type filesystemTable struct {
 // Render returns the box.toml of a Box. The operator writes every table itself: the policy is always
 // enforced, and a spec has no way to add a telemetry target, a secret source or a backend. It also
 // refuses a grant that reaches the trusted directories of the pod.
-func Render(box *agentsv1alpha1.Agent, telemetry *Telemetry) (string, error) {
+func Render(box *agentsv1alpha1.Agent, telemetry TelemetryTargets) (string, error) {
 	spec := &box.Spec
 	if err := checkGrants(spec.Filesystem); err != nil {
 		return "", err
@@ -176,25 +170,11 @@ func Render(box *agentsv1alpha1.Agent, telemetry *Telemetry) (string, error) {
 		agent.Filesystem = &fs
 	}
 	file := config{
-		Name:   CoreName(box.Name),
-		BoxDir: BoxDir,
-		Policy: policyTable{Source: WorkDir + "/" + PolicyFile, Enforcement: "enforce"},
-		Agent:  agent,
-	}
-	if telemetry != nil && telemetry.Endpoint != "" {
-		names := strings.NewReplacer("{box}", box.Name, "{agent}", box.Name, "{namespace}", box.Namespace)
-		target := telemetryTable{Kind: "otlp", Destination: telemetry.Endpoint}
-		if len(telemetry.Headers) > 0 {
-			target.Headers = make(map[string]string, len(telemetry.Headers))
-			for name, value := range telemetry.Headers {
-				target.Headers[name] = names.Replace(value)
-			}
-		}
-		// A declared target replaces the default file of Box, which the launcher serves to the operator.
-		file.Telemetry = map[string]telemetryTable{
-			telemetryTarget: target,
-			recordsTarget:   {Kind: "file", Destination: RecordsFile},
-		}
+		Name:      CoreName(box.Name),
+		BoxDir:    BoxDir,
+		Policy:    policyTable{Source: WorkDir + "/" + PolicyFile, Enforcement: "enforce"},
+		Agent:     agent,
+		Telemetry: telemetry.tables(box.Name, box.Namespace),
 	}
 	out, err := toml.Marshal(file)
 	return string(out), err

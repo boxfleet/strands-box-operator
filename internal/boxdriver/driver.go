@@ -76,7 +76,7 @@ type Driver struct {
 	RuntimeImage string
 	AppArmor     *corev1.AppArmorProfile
 	// Telemetry is where every Box also sends its records. Nil means nowhere.
-	Telemetry *boxconfig.Telemetry
+	Telemetry boxconfig.TelemetryTargets
 	// Workload is driver.WorkloadStatefulSet or driver.WorkloadSandbox.
 	Workload string
 	Fetch    RecordsFetcher
@@ -127,7 +127,7 @@ func FromClass(settings *agentsv1alpha1.StrandsBoxSettings) (*Driver, error) {
 		d.Workload = driver.WorkloadSandbox
 	}
 	if settings.Telemetry != nil {
-		d.Telemetry = &boxconfig.Telemetry{Endpoint: settings.Telemetry.Endpoint, Headers: settings.Telemetry.Headers}
+		d.Telemetry = boxconfig.TelemetryTargets{{Endpoint: settings.Telemetry.Endpoint, Headers: settings.Telemetry.Headers}}
 	}
 	return d, nil
 }

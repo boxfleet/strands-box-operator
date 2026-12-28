@@ -2912,7 +2912,6 @@ spec:
       automountServiceAccountToken: false
       containers:
       - args:
-        - --metrics-bind-address=:8443
         - --listen=:8080
         - --ca-file=/etc/box-gateway/ca/ca.crt
         command:

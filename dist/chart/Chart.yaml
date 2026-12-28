@@ -1,14 +1,55 @@
 apiVersion: v2
 name: box-operator
-description: A Helm chart to distribute box-operator
+description: Kubernetes operator for Strands Box. Runs AI agents in a Box with one policy each, and changes the policy while the agent runs.
 type: application
 
 version: 0.1.0
 appVersion: "0.1.0"
 
+home: https://github.com/boxfleet/strands-box-operator
+sources:
+  - https://github.com/boxfleet/strands-box-operator
+  - https://github.com/strands-agents/box
+
 keywords:
   - kubernetes
   - operator
+  - ai-agents
+  - sandbox
+  - policy
+  - strands
 
 annotations:
   kubebuilder.io/generated-by: kubebuilder
+  artifacthub.io/category: security
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/operator: "true"
+  artifacthub.io/operatorCapabilities: basic install
+  artifacthub.io/links: |
+    - name: Architecture
+      url: https://github.com/boxfleet/strands-box-operator/blob/main/docs/architecture.md
+    - name: Releases
+      url: https://github.com/boxfleet/strands-box-operator/releases
+    - name: support
+      url: https://github.com/boxfleet/strands-box-operator/issues
+  artifacthub.io/crds: |
+    - kind: Box
+      version: v1alpha1
+      name: boxes.box.strandsagents.com
+      displayName: Box
+      description: Runs one agent from any image in a Strands Box.
+    - kind: BoxPolicy
+      version: v1alpha2
+      name: boxpolicies.box.strandsagents.com
+      displayName: Box policy
+      description: A cluster-wide policy. A Box names its own policy, and a policy with a namespace selector is a guard that can only forbid.
+    - kind: BoxReport
+      version: v1alpha1
+      name: boxreports.box.strandsagents.com
+      displayName: Box report
+      description: Written by the operator for each running Box. Names the policies that the Box loaded, with their digests.
+    - kind: BoxTest
+      version: v1alpha1
+      name: boxtests.box.strandsagents.com
+      displayName: Box test
+      description: Runs attack attempts in a copy of one Box and reports which attempts the policy stopped.

@@ -268,18 +268,44 @@ and `policy_refused` carries Box's reason.
 
 ## Telemetry target
 
-The operator can send the records of every Box to one OTLP/HTTP address, for a dashboard or a
-collector. It is a setting of the operator and not of a Box, so an agent's team cannot turn it
+The operator can send the records of every Box to one or more OTLP/HTTP addresses, for a dashboard
+or a collector. It is a setting of the operator and not of a Box, so an agent's team cannot turn it
 off or point it elsewhere.
 
 | Flag | Meaning |
 | --- | --- |
-| `--telemetry-endpoint` | The address. Without it, a Box writes its records file only |
+| `--telemetry-endpoint` | The address. Repeat it for more. Without it, a Box writes its records file only |
 | `--telemetry-header` | A `name=value` header sent with each request. A value can hold `{box}` and `{namespace}` |
+| `--telemetry-include` | Which of Box's records the address gets, from `deny`, `permit`, `trace`, `logs` and `metrics`. Without it, all of them. A list with commas, once for each address |
+| `--telemetry-accepts` | The OTLP payloads that the address takes, from `traces`, `logs` and `metrics`. Without it, all of them. A list with commas, once for each address |
 
-With an address, `box.toml` gets two targets: `[telemetry.operator]` with the kind `otlp`, and
-`[telemetry.records]` with the kind `file`. Box replaces its default records file when a target
-is declared, so the operator declares that file again: the launcher reads it for the report.
+The last three belong to the address before them, so the order of the flags matters with more than
+one address. This example sends everything to a dashboard, and the decisions to a collector that takes
+logs:
+
+```yaml
+manager:
+  args:
+    - --telemetry-endpoint=http://fleet-hub.fleet.svc:4318
+    - --telemetry-header=x-fleet-box={box}
+    - --telemetry-header=x-fleet-group={namespace}
+    - --telemetry-endpoint=http://collector.monitoring.svc:4318
+    - --telemetry-include=deny,permit
+    - --telemetry-accepts=logs
+```
+
+Each address is a target of its own in `box.toml`, with the kind `otlp`: `[telemetry.operator]` for
+the first one, then `[telemetry.operator-2]` and so on. Box gives each target its own queue, so a
+slow or missing address does not hold up another one.
+
+Box sends the log records and metrics that the agent itself exports to every address, also when
+`--telemetry-include` does not name them. They can hold prompts and answers. Only `--telemetry-accepts`
+leaves them out, with the whole payload: the collector above gets the agent's log records, and not its
+metrics.
+
+With an address, `box.toml` also gets `[telemetry.records]` with the kind `file`. Box replaces its
+default records file when a target is declared, so the operator declares that file again: the
+launcher reads it for the report.
 
 The headers are for values that are not secret. A change of these flags changes `box.toml`, so
 each Box pod restarts once.
@@ -400,9 +426,18 @@ Deployment of the chart and uses the operator image.
 - It holds no credential and no state. The pod mounts the API server's CA certificate and no
   service account token. Each request carries the caller's own Kubernetes bearer token, so the
   cluster's RBAC decides what the caller can do.
-- The console shows the Boxes of a namespace, every policy with its type and reach, and every
-  report. It creates, edits, suspends and deletes Boxes and policies, and shows a Box's
-  conditions, logs, events and composed policy file.
+- The console has two pages. **Agents** shows each Box of the cluster as a card, grouped by
+  namespace: one word and one sentence say whether the agent is protected, and the card shows its
+  guards and policies as layers. **Rules** shows the policies and the guards as cards, each with
+  the agents it reaches. A token that cannot list the Boxes of the cluster sees one namespace.
+- The page of an agent answers "is it protected" with four checks made from the Box's status and
+  its `BoxReport` (running, policy loaded, no setting that weakens the sandbox, a report newer
+  than 15 minutes), so a report has no page of its own. It then lists what the agent can do
+  (network, commands, files) with the policy or the guard behind each line.
+  `internal/gateway/ui/reader.js` reads the policy text for these lists. It counts a rule of a
+  shape it does not know and never guesses it, and the page then points to the text.
+- It creates, edits, suspends and deletes Boxes and policies, and shows a Box's conditions, logs,
+  events and composed policy file under "Under the hood".
 - The common actions are forms and clicks, and YAML stays for the rest:
   - A Box page lists every policy on the agent: its own policy as a list to select from, and
     each guard of its namespace, with a button to skip the agent. A note says when the agent
@@ -449,7 +484,9 @@ address, one sign-in, one look, and tabs that go from one to the other.
   origin, so the hub never sees a token. It refuses a change that comes from another site.
 - **The look.** The console uses the colors, the fonts (Archivo and JetBrains Mono, embedded,
   SIL Open Font License) and the tab bar of Strands Fleet. The Fleet app is built with the base
-  path `/fleet/` and shows the tabs Boxes, Policies and Reports, which open the console.
+  path `/fleet/` and shows tabs that open the console. The console still opens the right page
+  for a link to `#boxes`, `#policies` or `#reports`, the tabs from before it had the pages Agents
+  and Rules.
 
 The gateway is the only door when nothing else can reach the hub's control port. That needs a
 NetworkPolicy that admits only the gateway's pods, in a cluster that enforces network policies.
@@ -524,7 +561,7 @@ step in the same pod.
 
 ### Policy templates in the console
 
-The Policies page of the console lists templates: the three policy starters of Strands Box (`open`,
+The Rules page of the console offers templates when a person selects New policy or New guard: the three policy starters of Strands Box (`open`,
 `scoped`, `locked`), its model API examples, and guards made from its forbid examples. A template
 opens the new policy form with the rules filled in, and nothing applies before the person saves.
 The texts are in `internal/gateway/ui/templates.js`. The filesystem rules of the examples are left

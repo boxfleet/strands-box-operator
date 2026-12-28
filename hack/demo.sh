@@ -38,6 +38,7 @@ done
 
 mkdir -p bin
 kind get clusters | grep -qx "$CLUSTER" || kind create cluster --name "$CLUSTER"
+"$(dirname "$0")/kind-user-namespaces.sh" "$CLUSTER"
 kind export kubeconfig --name "$CLUSTER"
 
 make docker-build IMG=example.com/box-operator:demo

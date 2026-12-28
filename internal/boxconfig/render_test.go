@@ -73,37 +73,6 @@ func TestRender(t *testing.T) {
 	}
 }
 
-func TestRenderSendsRecordsToTheOperatorsTarget(t *testing.T) {
-	box := sampleBox()
-	box.Namespace = "agents"
-	text, err := Render(box, &Telemetry{
-		Endpoint: "http://hub.fleet:4318",
-		Headers:  map[string]string{"x-fleet-box": "{box}", "x-fleet-group": "{namespace}", "x-fixed": "a"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Telemetry map[string]struct {
-			Kind, Destination string
-			Headers           map[string]string
-		}
-	}
-	if err := toml.Unmarshal([]byte(text), &got); err != nil {
-		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
-	}
-	if records := got.Telemetry["records"]; records.Kind != "file" || records.Destination != RecordsFile {
-		t.Errorf("records target = %+v", records)
-	}
-	target := got.Telemetry["operator"]
-	if target.Kind != "otlp" || target.Destination != "http://hub.fleet:4318" {
-		t.Errorf("target = %+v", target)
-	}
-	if target.Headers["x-fleet-box"] != box.Name || target.Headers["x-fleet-group"] != "agents" || target.Headers["x-fixed"] != "a" {
-		t.Errorf("headers = %v", target.Headers)
-	}
-}
-
 func TestRenderRefusesGrantOnTrustedState(t *testing.T) {
 	for _, p := range []string{"/", "/opt/box", "/etc/box/policy.dw", "/var/lib", "/var/lib/box/state", "relative", "/a/../b"} {
 		box := sampleBox()

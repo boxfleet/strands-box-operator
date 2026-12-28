@@ -34,6 +34,12 @@ On the validated configuration a guard reached a running agent in less than two 
 - Agent images with glibc 2.34 or newer.
 - Optional: [Agent Sandbox](https://github.com/kubernetes-sigs/agent-sandbox) v1.0.15 or newer, to
   run each Box in a `Sandbox` in place of a StatefulSet.
+- Nodes that let a pod make a user namespace. Ubuntu 23.10 and newer confine one that an unprivileged
+  process makes, and Box then stops with `denying setgroups: Permission denied`. On such a machine
+  the acceptance test passes with `sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+- On a kind cluster, run `hack/kind-user-namespaces.sh <cluster>` after you create it. On a machine with
+  DMI files, such as a cloud VM, kind puts file mounts over `/sys` that stop each pod in a user
+  namespace. The demo and the acceptance test run the script themselves.
 
 ## Run the demo on your machine
 
@@ -120,10 +126,12 @@ Operator settings, as `manager.args`:
 | --- | --- | --- |
 | `--workload-mode` | `statefulset` | `sandbox` runs each Box in a `Sandbox` of Agent Sandbox |
 | `--apparmor-profile` | `Unconfined` | `Unconfined`, `RuntimeDefault` or `localhost/<name>` |
-| `--telemetry-endpoint` | none | An OTLP/HTTP address that every Box also sends its records to. Also `BOX_TELEMETRY_ENDPOINT` |
-| `--telemetry-header` | none | A `name=value` header for that address. Repeat it for more. A value can hold `{box}` and `{namespace}` |
+| `--telemetry-endpoint` | none | An OTLP/HTTP address that every Box also sends its records to. Repeat it for more. Also `BOX_TELEMETRY_ENDPOINT` |
+| `--telemetry-header` | none | A `name=value` header for the address before it. Repeat it for more. A value can hold `{box}` and `{namespace}` |
+| `--telemetry-include` | all | Which of Box's records the address before it gets, such as `deny,permit` |
+| `--telemetry-accepts` | all | The OTLP payloads that the address before it takes, such as `logs`. This also holds for what the agent itself exports |
 
-With these two settings a dashboard such as Strands Fleet shows the agents and their decisions.
+With these settings a dashboard such as Strands Fleet shows the agents and their decisions.
 See [Telemetry target](docs/architecture.md#telemetry-target).
 
 ## Try it
@@ -187,7 +195,8 @@ kubectl create token box-admin -n box-operator-system
 
 In the console you can, with forms and clicks:
 
-- create a Box or a policy;
+- see for each agent whether it is protected, and what it can reach, run and read;
+- create a Box or a policy, also from a template;
 - give an agent a policy, or give one policy to several agents;
 - see every policy on an agent, its own and the guards of its namespace;
 - add a guard to a namespace, and make a guard skip one agent;

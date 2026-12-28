@@ -29,6 +29,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -213,9 +214,10 @@ func main() {
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme: scheme,
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
-			&corev1.Pod{}:         managed,
-			&corev1.ConfigMap{}:   managed,
-			&appsv1.StatefulSet{}: managed,
+			&corev1.Pod{}:                 managed,
+			&corev1.ConfigMap{}:           managed,
+			&appsv1.StatefulSet{}:         managed,
+			&networkingv1.NetworkPolicy{}: managed,
 		}},
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
@@ -269,7 +271,7 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "boxpolicy")
 		os.Exit(1)
 	}
-	registry := &drivers.Registry{}
+	registry := &drivers.Registry{Secrets: mgr.GetAPIReader()}
 	if err := (&controller.AgentReconciler{
 		Client:  mgr.GetClient(),
 		Scheme:  mgr.GetScheme(),

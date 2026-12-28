@@ -39,7 +39,6 @@ rules:
   - agents.boxfleet.dev
   resources:
   - agentpolicies
-  - agents
   - sandboxclasses
   verbs:
   - get
@@ -67,6 +66,22 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agents
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - agents.boxfleet.dev
+  resources:
+  - agents/finalizers
+  verbs:
+  - update
 - apiGroups:
   - agents.x-k8s.io
   resources:
@@ -138,3 +153,8 @@ rules:
   verbs:
   - create
   - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch

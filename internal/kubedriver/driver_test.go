@@ -1,0 +1,75 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package kubedriver
+
+import (
+	"context"
+	"net"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
+	"github.com/strands-agents/box/operator/internal/driver"
+)
+
+func TestPlan(t *testing.T) {
+	d := FromClass(&agentsv1alpha1.KubernetesSettings{Workload: agentsv1alpha1.WorkloadSandbox, RuntimeClassName: "gvisor"})
+	d.Resolve = func(_ context.Context, host string) ([]string, error) {
+		if host == "gone.example" {
+			return nil, &net.DNSError{IsNotFound: true}
+		}
+		return []string{"203.0.113.7", "2001:db8::7", "203.0.113.7"}, nil
+	}
+	agent := &agentsv1alpha1.Agent{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "team", Name: "coder"},
+		Spec:       agentsv1alpha1.AgentSpec{Image: "python:3.13", Command: []string{"python"}},
+	}
+	policy := d.Compose([]driver.PolicyPart{{Name: "web", Rules: &agentsv1alpha1.Rules{
+		Network: &agentsv1alpha1.NetworkRules{Allow: []agentsv1alpha1.Host{"example.com", "gone.example"}},
+	}}})
+	plan, err := d.Plan(agent, policy, "coder-box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Workload != driver.WorkloadSandbox || *plan.Pod.RuntimeClassName != "gvisor" {
+		t.Errorf("the plan does not follow the class: %s, %v", plan.Workload, plan.Pod.RuntimeClassName)
+	}
+	egress := *plan.Egress
+	if len(egress) != 2 || len(egress[0].Ports) != 2 {
+		t.Fatalf("the agent must reach the DNS of the cluster and the sites, and no other destination: %+v", egress)
+	}
+	var blocks []string
+	for _, peer := range egress[1].To {
+		blocks = append(blocks, peer.IPBlock.CIDR)
+	}
+	if len(blocks) != 2 || blocks[0] != "2001:db8::7/128" || blocks[1] != "203.0.113.7/32" {
+		t.Errorf("addresses = %v", blocks)
+	}
+	container := plan.Pod.Containers[0].SecurityContext
+	if *container.AllowPrivilegeEscalation || *container.Privileged || !*plan.Pod.SecurityContext.RunAsNonRoot {
+		t.Error("the pod must not be privileged")
+	}
+
+	closed, err := d.Plan(agent, d.Compose(nil), "coder-box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*closed.Egress) != 1 {
+		t.Errorf("an agent with no policy reaches the DNS only: %+v", *closed.Egress)
+	}
+}

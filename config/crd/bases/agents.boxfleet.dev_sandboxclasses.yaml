@@ -54,7 +54,70 @@ spec:
                   of this class.
                 enum:
                 - strands-box
+                - kubernetes
+                - openshell
+                - modal
                 type: string
+              kubernetes:
+                description: KubernetesSettings are the settings of the kubernetes
+                  driver.
+                properties:
+                  runtimeClassName:
+                    description: runtimeClassName names a sandboxed container runtime
+                      of the cluster, such as gVisor or Kata.
+                    type: string
+                  workload:
+                    description: |-
+                      workload is the object that runs the pod. It is StatefulSet when not set. Sandbox needs
+                      Kubernetes Agent Sandbox in the cluster.
+                    enum:
+                    - StatefulSet
+                    - Sandbox
+                    type: string
+                type: object
+              modal:
+                description: ModalSettings are the settings of the modal driver.
+                properties:
+                  app:
+                    description: app is the Modal App that holds the sandboxes. The
+                      driver creates it when it is absent.
+                    minLength: 1
+                    type: string
+                  environment:
+                    type: string
+                  tokenSecretRef:
+                    description: tokenSecretRef names the Secret with the keys MODAL_TOKEN_ID
+                      and MODAL_TOKEN_SECRET.
+                    properties:
+                      name:
+                        type: string
+                      namespace:
+                        type: string
+                    required:
+                    - name
+                    - namespace
+                    type: object
+                required:
+                - app
+                - tokenSecretRef
+                type: object
+              openShell:
+                description: OpenShellSettings are the settings of the openshell driver.
+                properties:
+                  address:
+                    description: address of the gateway, such as openshell.openshell.svc:8080.
+                    minLength: 1
+                    type: string
+                  plaintext:
+                    description: plaintext is true when the gateway serves no TLS.
+                    type: boolean
+                  workspace:
+                    description: workspace is the OpenShell workspace that holds the
+                      sandboxes. The default is "default".
+                    type: string
+                required:
+                - address
+                type: object
               strandsBox:
                 description: StrandsBoxSettings are the settings of the strands-box
                   driver.

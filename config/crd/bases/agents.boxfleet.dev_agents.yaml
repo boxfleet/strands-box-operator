@@ -419,6 +419,10 @@ spec:
                 description: sandboxClass is the SandboxClass that the operator chose
                   for the agent.
                 type: string
+              sandboxID:
+                description: sandboxID names the sandbox of the agent in a service
+                  that runs outside the pods of the operator.
+                type: string
               workload:
                 description: workload is the object that runs the agent, such as a
                   StatefulSet or a Sandbox.

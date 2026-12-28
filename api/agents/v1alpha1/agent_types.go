@@ -38,6 +38,8 @@ const (
 
 	// AgentReasonNoSandboxClass means no SandboxClass applies to the agent.
 	AgentReasonNoSandboxClass = "NoSandboxClass"
+	// AgentReasonSandboxError means the service that runs the sandbox refused a request or did not answer.
+	AgentReasonSandboxError = "SandboxError"
 	// AgentReasonSandboxClassInvalid means the SandboxClass of the agent cannot be used.
 	AgentReasonSandboxClassInvalid = "SandboxClassInvalid"
 	// AgentReasonRulesNotEnforced means the sandbox cannot enforce a rule of a guard, so the agent does not start.
@@ -201,6 +203,9 @@ type AgentStatus struct {
 	// workload is the object that runs the agent, such as a StatefulSet or a Sandbox.
 	// +optional
 	Workload *corev1.TypedLocalObjectReference `json:"workload,omitempty"`
+	// sandboxID names the sandbox of the agent in a service that runs outside the pods of the operator.
+	// +optional
+	SandboxID string `json:"sandboxID,omitempty"`
 	// workloadGeneration is the generation of the workload after the last write of the operator.
 	// +optional
 	WorkloadGeneration int64 `json:"workloadGeneration,omitempty"`

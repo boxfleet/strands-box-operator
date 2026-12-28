@@ -39,6 +39,7 @@ import (
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	// +kubebuilder:scaffold:imports
 	"github.com/strands-agents/box/operator/internal/boxdriver"
+	"github.com/strands-agents/box/operator/internal/driver"
 	"github.com/strands-agents/box/operator/internal/drivers"
 )
 
@@ -110,7 +111,9 @@ var _ = BeforeSuite(func() {
 	Expect(boxes.SetupWithManager(mgr)).To(Succeed())
 	Expect((&BoxTestReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Boxes: boxes, Driver: boxDriver, Evidence: evidenceFake}).
 		SetupWithManager(mgr)).To(Succeed())
-	registry := &drivers.Registry{BoxFetch: fetchFake}
+	registry := &drivers.Registry{BoxFetch: fetchFake, Remote: func(*agentsv1alpha1.SandboxClass) (driver.RemoteDriver, error) {
+		return hosted, nil
+	}}
 	Expect((&AgentReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Drivers: registry}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&SandboxClassReconciler{Client: mgr.GetClient(), Drivers: registry}).SetupWithManager(mgr)).To(Succeed())

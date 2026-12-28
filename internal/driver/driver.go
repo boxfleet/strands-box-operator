@@ -26,6 +26,7 @@ import (
 	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 
 	agentsv1alpha1 "github.com/strands-agents/box/operator/api/agents/v1alpha1"
 )
@@ -34,6 +35,10 @@ const (
 	// WorkloadStatefulSet and WorkloadSandbox are the objects that can run the pod of an agent.
 	WorkloadStatefulSet = "statefulset"
 	WorkloadSandbox     = "sandbox"
+
+	// PolicyDigestAnnotation is set on the running pod after each policy change. The kubelet then
+	// syncs the mounted policy file at once and does not wait for its next period.
+	PolicyDigestAnnotation = "box.strandsagents.com/policy-digest"
 )
 
 // PolicyPart is one policy object of an agent's policy.
@@ -83,6 +88,9 @@ type PodPlan struct {
 	Claims []corev1.PersistentVolumeClaim
 	// Workload is WorkloadStatefulSet or WorkloadSandbox.
 	Workload string
+	// Egress, when it is set, is every destination that the pod can reach. The operator writes a
+	// NetworkPolicy from it. Nil means that the sandbox itself controls the network.
+	Egress *[]networkingv1.NetworkPolicyEgressRule
 }
 
 // Observation is what a running sandbox says about itself.
@@ -98,12 +106,38 @@ type Observation struct {
 	Unsafe  []string
 }
 
-// PodDriver is a sandbox type that runs inside the agent's pod.
-type PodDriver interface {
+// Driver is one sandbox type.
+type Driver interface {
 	// Name is the driver name that a SandboxClass and a native policy use.
 	Name() string
 	// Compose joins the policies of one agent, in the order given.
 	Compose(parts []PolicyPart) Policy
+}
+
+// RemoteState is the sandbox of an agent as its service reports it.
+type RemoteState struct {
+	// ID names the sandbox in its service. Empty means that no sandbox exists.
+	ID    string
+	Ready bool
+	// Digest is the digest of the policy that the sandbox runs under. Empty means none yet.
+	Digest string
+	// Message says why the sandbox is not ready or why it refused the policy.
+	Message string
+}
+
+// RemoteDriver is a sandbox type that a service runs. The operator writes no pod for it.
+type RemoteDriver interface {
+	Driver
+	// Apply brings the sandbox of an agent to its spec and its policy, one step for each call,
+	// and returns its state. With run false it removes the sandbox.
+	Apply(ctx context.Context, agent *agentsv1alpha1.Agent, policy Policy, run bool) (RemoteState, error)
+	// Delete removes the sandbox of an agent. No sandbox is not an error.
+	Delete(ctx context.Context, agent *agentsv1alpha1.Agent) error
+}
+
+// PodDriver is a sandbox type that runs inside the agent's pod.
+type PodDriver interface {
+	Driver
 	// Plan returns the pod of an agent, which mounts the ConfigMap of the given name. An error
 	// means that the sandbox cannot run an agent with this spec.
 	Plan(agent *agentsv1alpha1.Agent, policy Policy, configMap string) (PodPlan, error)

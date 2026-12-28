@@ -25,6 +25,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -61,7 +62,7 @@ type policyFile struct {
 	missing []string
 }
 
-func composedBy(d driver.PodDriver, file policyFile) policyFile {
+func composedBy(d driver.Driver, file policyFile) policyFile {
 	file.composed = d.Compose(file.parts)
 	file.text, file.digest = file.composed.Text, file.composed.Digest
 	return file
@@ -121,6 +122,9 @@ func (c *Core) run(ctx context.Context, s *subject) (ctrl.Result, error) {
 	if err := c.applyConfigMap(ctx, s, plan.Files); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := c.applyEgress(ctx, s, plan.Egress); err != nil {
+		return ctrl.Result{}, err
+	}
 	if err := c.applyWorkload(ctx, s, plan, policy.digest, !s.agent.Spec.Suspend && !blocked); err != nil {
 		if meta.IsNoMatchError(err) {
 			status.Phase = agentsv1alpha1.AgentPhaseDegraded
@@ -159,10 +163,10 @@ func (c *Core) run(ctx context.Context, s *subject) (ctrl.Result, error) {
 
 	if changed := s.driver.LostSettings(pod); len(changed) > 0 {
 		s.setCondition(agentsv1alpha1.AgentConditionSandboxSettingsPreserved, metav1.ConditionFalse, agentsv1alpha1.AgentReasonChangedByCluster,
-			"The cluster changed the pod: "+strings.Join(changed, ", ")+". Box cannot build its sandbox.")
+			"The cluster changed the pod: "+strings.Join(changed, ", ")+". The sandbox cannot start.")
 	} else {
 		s.setCondition(agentsv1alpha1.AgentConditionSandboxSettingsPreserved, metav1.ConditionTrue, agentsv1alpha1.AgentReasonPreserved,
-			"The pod keeps the settings that Box needs.")
+			"The pod keeps the settings that the sandbox needs.")
 	}
 
 	if differences := podDifferences(pod, &plan.Pod); len(differences) > 0 {
@@ -187,12 +191,12 @@ func (c *Core) run(ctx context.Context, s *subject) (ctrl.Result, error) {
 	case loaded && ready:
 		status.Phase = agentsv1alpha1.AgentPhaseRunning
 		s.setCondition(agentsv1alpha1.AgentConditionReady, metav1.ConditionTrue, agentsv1alpha1.AgentReasonRunning,
-			"The agent runs under the policy file the operator wrote.")
+			"The agent runs under the policy that the operator wrote.")
 		return ctrl.Result{RequeueAfter: ReportInterval}, nil
 	case meta.IsStatusConditionFalse(status.Conditions, agentsv1alpha1.AgentConditionPolicyLoaded):
 		status.Phase = agentsv1alpha1.AgentPhaseDegraded
 		s.setCondition(agentsv1alpha1.AgentConditionReady, metav1.ConditionFalse, agentsv1alpha1.AgentReasonRefused,
-			"The agent runs under an older policy file, because the box refused the new one.")
+			"The agent runs under an older policy, because the sandbox refused the new one.")
 		return ctrl.Result{RequeueAfter: ReportInterval}, nil
 	}
 	if ready {
@@ -201,7 +205,7 @@ func (c *Core) run(ctx context.Context, s *subject) (ctrl.Result, error) {
 		status.Phase = agentsv1alpha1.AgentPhasePending
 	}
 	s.setCondition(agentsv1alpha1.AgentConditionReady, metav1.ConditionFalse, agentsv1alpha1.AgentReasonWorkloadNotReady,
-		"The box has not loaded the policy file yet.")
+		"The sandbox has not loaded the policy yet.")
 	return ctrl.Result{RequeueAfter: requeueSoon}, nil
 }
 
@@ -219,15 +223,34 @@ func (c *Core) applyConfigMap(ctx context.Context, s *subject, files map[string]
 	return err
 }
 
+// applyEgress writes the NetworkPolicy of an agent whose sandbox leaves the network to the cluster.
+// The policy exists before the workload, so the pod never runs with an open network.
+func (c *Core) applyEgress(ctx context.Context, s *subject, egress *[]networkingv1.NetworkPolicyEgressRule) error {
+	if egress == nil {
+		return nil
+	}
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: s.agent.Name + "-egress", Namespace: s.agent.Namespace}}
+	_, err := controllerutil.CreateOrUpdate(ctx, c.Client, policy, func() error {
+		policy.Labels = s.labels()
+		policy.Spec = networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{s.labelKey: s.agent.Name}},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress:      *egress,
+		}
+		return controllerutil.SetControllerReference(s.owner, policy, c.Scheme)
+	})
+	return err
+}
+
 // observe reads what the running sandbox says it loaded, sets the PolicyLoaded condition and writes
 // the report. It returns true when the sandbox runs under the wanted policy.
 func (c *Core) observe(ctx context.Context, s *subject, pod *corev1.Pod) bool {
 	policy := s.policy
 	run, err := s.driver.Observe(ctx, pod)
 	if err != nil || run.Digest == "" {
-		message := "The box has not recorded a policy yet."
+		message := "The sandbox has not reported a policy yet."
 		if err != nil {
-			message = "The operator cannot read the records of the box: " + err.Error()
+			message = "The operator cannot read what the sandbox loaded: " + err.Error()
 		}
 		s.setCondition(agentsv1alpha1.AgentConditionPolicyLoaded, metav1.ConditionUnknown, agentsv1alpha1.AgentReasonNoAnswer, message)
 		return false
@@ -244,14 +267,14 @@ func (c *Core) observe(ctx context.Context, s *subject, pod *corev1.Pod) bool {
 	switch {
 	case run.Digest == policy.digest:
 		s.setCondition(agentsv1alpha1.AgentConditionPolicyLoaded, metav1.ConditionTrue, agentsv1alpha1.AgentReasonLoaded,
-			"The box loaded the policy file."+note)
+			"The sandbox loaded the policy."+note)
 		return true
 	case run.Refusal != "" && run.RefusedDigest == policy.digest:
 		s.setCondition(agentsv1alpha1.AgentConditionPolicyLoaded, metav1.ConditionFalse, agentsv1alpha1.AgentReasonRefused,
-			"The box refused the policy file and keeps the earlier one: "+run.Refusal)
+			"The sandbox refused the policy and keeps the earlier one: "+run.Refusal)
 	default:
 		s.setCondition(agentsv1alpha1.AgentConditionPolicyLoaded, metav1.ConditionUnknown, agentsv1alpha1.AgentReasonLoading,
-			"The box still runs under an earlier policy file."+note)
+			"The sandbox still runs under an earlier policy."+note)
 	}
 	return false
 }
@@ -455,8 +478,21 @@ func (c *Core) applySandbox(ctx context.Context, s *subject, w workload) error {
 	}
 	annotations[specHashAnnotation] = hash
 	existing.SetAnnotations(annotations)
+	shape, _, _ := unstructured.NestedString(existing.Object, "spec", "podTemplate", "metadata", "annotations", ConfigHashAnnotation)
 	existing.Object["spec"] = spec
-	return c.replaced(ctx, s, existing)
+	if err := c.replaced(ctx, s, existing); err != nil {
+		return err
+	}
+	// Agent Sandbox copies new annotations to the running pod and keeps the pod, so a pod of the
+	// old shape stays until someone deletes it.
+	if shape == w.template.Annotations[ConfigHashAnnotation] {
+		return nil
+	}
+	pod, err := c.podOf(ctx, s)
+	if err != nil || pod == nil {
+		return err
+	}
+	return client.IgnoreNotFound(c.Delete(ctx, pod))
 }
 
 func toAny(in map[string]string) map[string]any {

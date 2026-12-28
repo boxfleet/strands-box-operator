@@ -52,12 +52,14 @@ type AgentReconciler struct {
 	Now     func() time.Time
 }
 
-// +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agents,verbs=get;list;watch
+// +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agents,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agents/finalizers,verbs=update
 // +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agents/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agentpolicies;sandboxclasses,verbs=get;list;watch
 // +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agentpolicies/status;sandboxclasses/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=agents.boxfleet.dev,resources=agentreports,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile brings one Agent to what its spec, its class and its policies ask for.
 func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -69,7 +71,19 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	if agent.DeletionTimestamp != nil {
-		return ctrl.Result{}, r.deleteReport(ctx, agent.Namespace, agent.Name)
+		if err := r.deleteReport(ctx, agent.Namespace, agent.Name); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, r.release(ctx, agent)
+	}
+	// A hosted service keeps the sandbox of an agent after the agent is gone, so each agent
+	// stays until the operator has removed its sandbox.
+	if !controllerutil.ContainsFinalizer(agent, SandboxFinalizer) {
+		patch := client.MergeFrom(agent.DeepCopy())
+		controllerutil.AddFinalizer(agent, SandboxFinalizer)
+		if err := r.Patch(ctx, agent, patch); err != nil {
+			return ctrl.Result{}, client.IgnoreNotFound(err)
+		}
 	}
 
 	before := agent.DeepCopy()
@@ -93,6 +107,12 @@ func (r *AgentReconciler) reconcile(ctx context.Context, agent *agentsv1alpha1.A
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if agent.Status.SandboxID != "" && agent.Status.SandboxClass != name {
+		if err := r.deleteRemote(ctx, agent); err != nil {
+			return ctrl.Result{}, err
+		}
+		agent.Status.SandboxID = ""
+	}
 	agent.Status.SandboxClass = name
 	if name == "" {
 		return noSandbox(agentsv1alpha1.AgentReasonNoSandboxClass,
@@ -111,12 +131,16 @@ func (r *AgentReconciler) reconcile(ctx context.Context, agent *agentsv1alpha1.A
 		return ctrl.Result{}, err
 	}
 	core := &Core{Client: r.Client, Scheme: r.Scheme, Now: r.Now}
+	pods, inPod := sandbox.(driver.PodDriver)
+	if !inPod {
+		return r.runRemote(ctx, core, agent, class, sandbox.(driver.RemoteDriver), policy)
+	}
 	return core.run(ctx, &subject{
 		owner:    agent,
 		agent:    agent,
 		noun:     "agent",
 		labelKey: AgentLabel,
-		driver:   sandbox,
+		driver:   pods,
 		policy:   policy,
 		report: func(ctx context.Context, run driver.Observation) error {
 			return r.writeReport(ctx, agent, class, run, policy)
@@ -166,7 +190,7 @@ func (r *AgentReconciler) classFor(ctx context.Context, agent *agentsv1alpha1.Ag
 
 // policyFor composes the policy of an Agent: its own policies, then each guard that reaches it.
 // A policy gives the sandbox its rules and the text in the language of that sandbox.
-func (r *AgentReconciler) policyFor(ctx context.Context, agent *agentsv1alpha1.Agent, sandbox driver.PodDriver) (policyFile, error) {
+func (r *AgentReconciler) policyFor(ctx context.Context, agent *agentsv1alpha1.Agent, sandbox driver.Driver) (policyFile, error) {
 	all := &agentsv1alpha1.AgentPolicyList{}
 	if err := r.List(ctx, all); err != nil {
 		return policyFile{}, err

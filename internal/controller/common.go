@@ -31,6 +31,7 @@ import (
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
+	"github.com/strands-agents/box/operator/internal/driver"
 )
 
 const (
@@ -48,9 +49,7 @@ const (
 	// AgentLabel names the Agent of a pod.
 	AgentLabel = "agents.boxfleet.dev/agent"
 
-	// PolicyDigestAnnotation is set on the running pod after each policy change. The kubelet then
-	// syncs the mounted policy file at once and does not wait for its next period.
-	PolicyDigestAnnotation = "box.strandsagents.com/policy-digest"
+	PolicyDigestAnnotation = driver.PolicyDigestAnnotation
 	ConfigHashAnnotation   = "box.strandsagents.com/config-hash"
 	specHashAnnotation     = "box.strandsagents.com/spec-hash"
 

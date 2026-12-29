@@ -22,3 +22,21 @@ names into the chart that it publishes.
 Push a tag `v<major>.<minor>.<patch>`. The workflow `.github/workflows/release.yml` builds the
 two images on an amd64 runner and on an arm64 runner, joins them under one tag, pushes the chart
 and creates the GitHub release with `install.yaml`.
+
+## Make the bundle for OperatorHub.io
+
+[OperatorHub.io](https://operatorhub.io) lists an operator from an OLM bundle: the install data of
+one version, with the CRDs and the text of the catalog page. `config/manifests` holds that text.
+
+```sh
+make bundle VERSION=<version> \
+  IMG=ghcr.io/boxfleet/strands-box-operator:<version>@sha256:<digest> \
+  RUNTIME_IMG=ghcr.io/boxfleet/strands-box-runtime:<version>@sha256:<digest>
+```
+
+The command writes `bundle/` and validates it. Git does not track `bundle/`: copy `bundle/manifests`
+and `bundle/metadata` to `operators/strands-box-operator/<version>/` in a pull request to
+[k8s-operatorhub/community-operators](https://github.com/k8s-operatorhub/community-operators).
+
+OLM installs the operator for all namespaces, in the namespace of the subscription. It makes the
+service account and the role bindings itself, from the bundle.

@@ -1,0 +1,5 @@
+# The input of `make bundle`: the OLM bundle that OperatorHub.io lists.
+resources:
+- bases/strands-box-operator.clusterserviceversion.yaml
+- ../default
+- ../samples

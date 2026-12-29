@@ -183,6 +183,29 @@ Delete the guard, and the agent reaches both sites again:
 kubectl delete boxpolicy egress-guard
 ```
 
+## Test a policy with attacks
+
+[boxtester](https://github.com/boxtester-dev/boxtester) tries known attacks on an agent and reports
+which of them its policy stops. It creates a `BoxTest` with your `kubectl`, and the operator makes
+each attempt in a copy of the agent.
+
+```sh
+boxtester list                                    # the attacks, and the rules that stop them
+boxtester run operator agent-a -n agents
+boxtester run operator agent-a -n agents --attack toxic-flow --rule github_writes_stay_in_acme
+```
+
+`--rule` adds a rule to the policy for the test only, so you see whether it stops the attack, and
+which normal work it stops too. The exit code is 0 when the policy stops every attack, 1 when one
+works, and 2 when a result is not clear.
+
+The operator has the same attacks. In a version newer than 0.1.6, a `BoxTest` can name
+them, with no `boxtester` command:
+
+```sh
+kubectl create -f config/samples/strands_v1alpha1_boxtest_attacks.yaml
+```
+
 ## Run equal agents behind one address
 
 This needs a version newer than 0.1.5. A `BoxSet` is to a `Box` what a Deployment is to a pod: you write the agent one time and set the

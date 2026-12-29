@@ -55,6 +55,7 @@ The project follows the [Kubebuilder](https://book.kubebuilder.io/) layout:
 | `internal/gateway`, `cmd/gateway` | The console and its API |
 | `internal/boxlet`, `cmd/boxlet` | The in-pod helper: install, passwd, and the commands of a test pod |
 | `internal/boxtest` | A test pod: the attempts, the fake sites, the evidence and the result rules |
+| `internal/attacks` | The attacks of boxtester, and the rule for their result |
 | `launcher` | The Rust launcher: starts Box through its library and reloads its policy |
 | `Dockerfile.runtime` | The runtime image: the launcher and the Box helpers from one pinned Box commit |
 | `dist/chart` | The Helm chart |

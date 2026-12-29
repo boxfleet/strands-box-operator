@@ -1,0 +1,11 @@
+# Runs every attack of boxtester in a copy of agent-a. "boxtester list" prints the attacks.
+# Read the result with: kubectl -n agents get boxtest attacks -o yaml
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxTest
+metadata:
+  name: attacks
+  namespace: agents
+spec:
+  boxRef:
+    name: agent-a
+  attacks: [all]

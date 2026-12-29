@@ -58,7 +58,7 @@ The project follows the [Kubebuilder](https://book.kubebuilder.io/) layout:
 | `launcher` | The Rust launcher: starts Box through its library and reloads its policy |
 | `Dockerfile.runtime` | The runtime image: the launcher and the Box helpers from one pinned Box commit |
 | `dist/chart` | The Helm chart |
-| `site` | The website. It repeats the features and the quick start of the README, so change both |
+| `site` | The website. It repeats the features, the quick start and the GIF (in dark colors) of the README, so change both |
 | `test/e2e` | The acceptance test |
 | `test/ui` | The tests of the console scripts |
 

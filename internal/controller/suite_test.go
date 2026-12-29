@@ -36,7 +36,6 @@ import (
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
-	// +kubebuilder:scaffold:imports
 )
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to
@@ -68,8 +67,6 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 	err = boxv1alpha2.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
-
-	// +kubebuilder:scaffold:scheme
 
 	By("bootstrapping test environment")
 	testEnv = &envtest.Environment{

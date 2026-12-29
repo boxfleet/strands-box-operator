@@ -46,7 +46,6 @@ import (
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
 	"github.com/strands-agents/box/operator/internal/controller"
-	// +kubebuilder:scaffold:imports
 )
 
 var (
@@ -59,7 +58,6 @@ func init() {
 
 	utilruntime.Must(boxv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(boxv1alpha2.AddToScheme(scheme))
-	// +kubebuilder:scaffold:scheme
 }
 
 // nolint:gocyclo
@@ -217,11 +215,6 @@ func main() {
 		// Manager is stopped, otherwise, this setting is unsafe. Setting this significantly
 		// speeds up voluntary leader transitions as the new leader don't have to wait
 		// LeaseDuration time first.
-		//
-		// In the default scaffold provided, the program ends immediately after
-		// the manager stops, so would be fine to enable this option. However,
-		// if you are doing or is intended to do any operation such as perform cleanups
-		// after the manager stops then its usage might be unsafe.
 		// LeaderElectionReleaseOnCancel: true,
 	})
 	if err != nil {
@@ -256,8 +249,6 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "boxpolicy")
 		os.Exit(1)
 	}
-	// +kubebuilder:scaffold:builder
-
 	collector := &controller.ReportCollector{Client: mgr.GetClient(), Interval: controller.ReportInterval}
 	if err := mgr.Add(collector); err != nil {
 		setupLog.Error(err, "Failed to add the report collector")

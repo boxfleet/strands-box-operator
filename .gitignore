@@ -7,6 +7,10 @@
 bin/*
 Dockerfile.cross
 
+# Output of `make bundle`
+bundle/
+bundle.Dockerfile
+
 # Test binary, built with `go test -c`
 *.test
 

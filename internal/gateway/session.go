@@ -69,6 +69,7 @@ func NewFactory(base *rest.Config) Factory {
 	mapper.AddSpecific(boxv1alpha1.GroupVersion.WithKind("Box"), boxv1alpha1.GroupVersion.WithResource("boxes"),
 		boxv1alpha1.GroupVersion.WithResource("box"), meta.RESTScopeNamespace)
 	for _, kind := range []schema.GroupVersionKind{
+		boxv1alpha1.GroupVersion.WithKind("BoxSet"),
 		corev1.SchemeGroupVersion.WithKind("Event"),
 		corev1.SchemeGroupVersion.WithKind("Pod"),
 		corev1.SchemeGroupVersion.WithKind("ConfigMap"),

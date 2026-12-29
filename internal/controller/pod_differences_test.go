@@ -35,7 +35,7 @@ const (
 func TestPodDifferences(t *testing.T) {
 	reconciler := &BoxReconciler{RuntimeImage: testRuntimeImage, AppArmor: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}}
 	box := &boxv1alpha1.Box{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agents", Name: agentName},
+		ObjectMeta: metav1.ObjectMeta{Namespace: setNamespace, Name: agentName},
 		Spec:       boxv1alpha1.BoxSpec{Image: agentImage, Command: []string{agentCommand}, State: boxv1alpha1.VolumeSpec{Ephemeral: true}},
 	}
 	wanted := reconciler.buildWorkload(box, "hash").template.Spec
@@ -73,7 +73,7 @@ func TestPodDifferences(t *testing.T) {
 			variablesChanged},
 		{"another command", func(pod *corev1.PodSpec) { pod.Containers[0].Command = []string{agentCommand} },
 			"the command of the container box"},
-		{"another image", func(pod *corev1.PodSpec) { pod.Containers[0].Image = "example.com/other:1" },
+		{"another image", func(pod *corev1.PodSpec) { pod.Containers[0].Image = otherImage },
 			"the image of the container box"},
 		{"one more mount of a volume of the operator", func(pod *corev1.PodSpec) {
 			pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, corev1.VolumeMount{Name: runtimeVolume, MountPath: "/mesh"})
@@ -102,7 +102,7 @@ func TestPodDifferences(t *testing.T) {
 			writer.VolumeMounts = []corev1.VolumeMount{{Name: runtimeVolume, MountPath: "/x"}}
 			pod.InitContainers = append(pod.InitContainers, writer)
 		}, "the init container mesh-proxy mounts the volume " + runtimeVolume},
-		{"an install step with another image", func(pod *corev1.PodSpec) { pod.InitContainers[0].Image = "example.com/other:1" },
+		{"an install step with another image", func(pod *corev1.PodSpec) { pod.InitContainers[0].Image = otherImage },
 			"the image of the init container install-box"},
 		{"no install step", func(pod *corev1.PodSpec) { pod.InitContainers = pod.InitContainers[1:] },
 			"the init container install-box is absent"},

@@ -197,6 +197,41 @@ func TestABoxLivesThroughTheAPI(t *testing.T) {
 	expect(t, code, body, http.StatusNotFound)
 }
 
+func TestAnAgentWithReplicasLivesThroughTheAPI(t *testing.T) {
+	server := gatewayFor(t)
+	const sets = "/api/v1/namespaces/team-a/sets"
+	const setYAML = `apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxSet
+metadata:
+  name: web
+spec:
+  replicas: 3
+  template:
+    image: amazonlinux:2023
+    policyRef:
+      name: shared
+    command: ["/usr/bin/sleep", "60"]
+`
+	code, body := request(t, server, http.MethodPost, sets, goodToken, setYAML)
+	expect(t, code, body, http.StatusCreated)
+
+	code, body = request(t, server, http.MethodPatch, sets+"/web", goodToken, `{"spec":{"replicas":5}}`)
+	expect(t, code, body, http.StatusOK)
+
+	code, body = request(t, server, http.MethodGet, sets, goodToken, "")
+	expect(t, code, body, http.StatusOK)
+	var stored boxv1alpha1.BoxSetList
+	if err := json.Unmarshal([]byte(body), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Items) != 1 || stored.Items[0].Namespace != namespace || *stored.Items[0].Spec.Replicas != 5 {
+		t.Fatalf("the set did not keep its namespace and its 5 replicas: %+v", stored.Items)
+	}
+
+	code, body = request(t, server, http.MethodDelete, sets+"/web", goodToken, "")
+	expect(t, code, body, http.StatusNoContent)
+}
+
 func TestABadBodyIsRefused(t *testing.T) {
 	server := gatewayFor(t)
 	boxes := boxesPath
@@ -307,7 +342,7 @@ func TestTheFixedMapperNamesTheRealResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind, resource := range map[string]string{"Box": "boxes", "BoxPolicy": "boxpolicies", "BoxReport": "boxreports"} {
+	for kind, resource := range map[string]string{"Box": "boxes", "BoxSet": "boxsets", "BoxPolicy": "boxpolicies", "BoxReport": "boxreports"} {
 		version := boxv1alpha1.GroupVersion.Version
 		if kind == "BoxPolicy" {
 			version = boxv1alpha2.GroupVersion.Version

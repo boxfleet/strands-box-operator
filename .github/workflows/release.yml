@@ -148,6 +148,15 @@ jobs:
         if: env.PUBLISH == 'true'
         run: helm push "box-operator-$VERSION.tgz" "$CHART_REPOSITORY"
 
+      # Artifact Hub reads this tag of the chart repository, which is no chart version.
+      - name: Tell Artifact Hub that the chart repository is ours
+        if: env.PUBLISH == 'true'
+        run: |
+          docker run --rm -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" -v "$PWD:/workspace" \
+            ghcr.io/oras-project/oras:v1.2.3 push "${CHART_REPOSITORY#oci://}/box-operator:artifacthub.io" \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml
+
       - name: Create the GitHub release
         if: env.PUBLISH == 'true'
         env:

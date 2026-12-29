@@ -12,6 +12,8 @@ policy that each running box loaded.
   says it loaded, with their digests.
 - **`BoxTest`** runs attack attempts in a copy of one Box, with fake sites and no way out, and
   reports which attempts the policy stopped and by which rule.
+- **`BoxSet`** runs a number of equal agents from one template. With ports, one Service is in
+  front of them.
 - **`box-gateway`** is a web console and an HTTP API to manage the first three.
 
 ## Requirements
@@ -31,6 +33,13 @@ helm upgrade --install box-operator oci://ghcr.io/boxfleet/charts/box-operator -
 
 The images are public, for `linux/amd64` and `linux/arm64`. The chart pins the runtime image by
 digest, because the operator copies it into each agent pod.
+
+## Example agents
+
+Add `--set examples.enabled=true` to get the namespace `box-examples` with five small agents that
+need no model key: `open`, `scoped`, `offline`, `model-caller` and `guarded`. Each one shows a
+different policy. See
+[Example agents](https://github.com/boxfleet/strands-box-operator#example-agents).
 
 ## Settings
 

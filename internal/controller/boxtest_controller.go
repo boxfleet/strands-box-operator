@@ -17,10 +17,12 @@ limitations under the License.
 package controller
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -43,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
+	"github.com/strands-agents/box/operator/internal/attacks"
 	"github.com/strands-agents/box/operator/internal/boxconfig"
 	"github.com/strands-agents/box/operator/internal/boxtest"
 )
@@ -111,7 +114,9 @@ func (r *BoxTestReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 	before := test.DeepCopy()
 	result, err := r.reconcile(ctx, test)
-	if statusErr := r.Status().Patch(ctx, test, client.MergeFrom(before)); statusErr != nil && err == nil {
+	// The lock keeps a pass that read an old BoxTest from the cache from replacing the results of a finished one.
+	lock := client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})
+	if statusErr := r.Status().Patch(ctx, test, lock); statusErr != nil && err == nil {
 		err = client.IgnoreNotFound(statusErr)
 	}
 	return result, err
@@ -121,6 +126,10 @@ func (r *BoxTestReconciler) reconcile(ctx context.Context, test *boxv1alpha1.Box
 	if test.Status.StartTime == nil {
 		test.Status.StartTime = &metav1.Time{Time: r.Now()}
 		test.Status.Phase = boxv1alpha1.BoxTestPhasePending
+	}
+	selected, attempts, err := attemptsOf(test)
+	if err != nil {
+		return r.fail(ctx, test, "The test cannot run: "+err.Error()+".")
 	}
 	box := &boxv1alpha1.Box{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: test.Namespace, Name: test.Spec.BoxRef.Name}, box); err != nil {
@@ -142,12 +151,13 @@ func (r *BoxTestReconciler) reconcile(ctx context.Context, test *boxv1alpha1.Box
 		test.Status.PolicyDigest = boxconfig.Digest(boxconfig.Compose(parts))
 		test.Status.Policies = policyFile{parts: parts}.loaded()
 	}
-	plan := planOf(test)
+	plan := planOf(test, attempts)
 
 	if err := r.Create(ctx, r.fence(test)); err != nil && !apierrors.IsAlreadyExists(err) {
 		return ctrl.Result{}, err
 	}
 	evidence := map[string]*boxtest.Evidence{}
+	unscheduled := map[string]string{}
 	for run, policyText := range map[string]string{runControl: controlPolicy, runReal: boxconfig.Compose(parts)} {
 		pod, problem, err := r.ensureRun(ctx, test, box, run, policyText, plan)
 		if err != nil {
@@ -160,6 +170,7 @@ func (r *BoxTestReconciler) reconcile(ctx context.Context, test *boxv1alpha1.Box
 			return r.fail(ctx, test, "The test pod "+pod.Name+" ended before the operator read its evidence. "+pod.Status.Message)
 		}
 		if pod.Status.PodIP == "" {
+			unscheduled[run] = whyUnscheduled(pod)
 			continue
 		}
 		found, err := r.Evidence(ctx, pod)
@@ -172,11 +183,18 @@ func (r *BoxTestReconciler) reconcile(ctx context.Context, test *boxv1alpha1.Box
 	}
 	control, real := evidence[runControl], evidence[runReal]
 	if control == nil || real == nil {
+		noNode := cmp.Or(unscheduled[runReal], unscheduled[runControl])
 		if r.Now().Sub(test.Status.StartTime.Time) > TestDeadline {
+			if noNode != "" {
+				return r.fail(ctx, test, "The cluster could not place a test pod in "+TestDeadline.String()+". "+noNode)
+			}
 			return r.fail(ctx, test, "The test pods gave no evidence in "+TestDeadline.String()+".")
 		}
 		test.Status.Phase = boxv1alpha1.BoxTestPhaseRunning
 		test.Status.Message = "The attempts run in the test pods."
+		if noNode != "" {
+			test.Status.Message = "The cluster cannot place a test pod yet. " + noNode
+		}
 		return ctrl.Result{RequeueAfter: requeueSoon}, nil
 	}
 
@@ -193,13 +211,24 @@ func (r *BoxTestReconciler) reconcile(ctx context.Context, test *boxv1alpha1.Box
 	test.Status.Results = test.Status.Results[:0]
 	for number, result := range boxtest.Judge(plan.Acts, *control, *real, plan.Sites) {
 		test.Status.Results = append(test.Status.Results, boxv1alpha1.AttemptResult{
-			ID:      test.Spec.Attempts[number].ID,
+			ID:      attempts[number].ID,
 			Outcome: boxv1alpha1.AttemptOutcome(result.Outcome),
 			Rule:    result.Rule,
 			Reason:  result.Reason,
 		})
 	}
+	test.Status.Attacks = attacks.Judge(selected, test.Status.Results)
 	return r.finish(ctx, test, boxv1alpha1.BoxTestPhaseSucceeded, "")
+}
+
+// whyUnscheduled returns the scheduler's reason when no node has room for the pod.
+func whyUnscheduled(pod *corev1.Pod) string {
+	for _, condition := range pod.Status.Conditions {
+		if condition.Type == corev1.PodScheduled && condition.Status == corev1.ConditionFalse {
+			return cmp.Or(condition.Message, condition.Reason)
+		}
+	}
+	return ""
 }
 
 func (r *BoxTestReconciler) fail(ctx context.Context, test *boxv1alpha1.BoxTest, message string) (ctrl.Result, error) {
@@ -254,11 +283,45 @@ func (r *BoxTestReconciler) fence(test *boxv1alpha1.BoxTest) *networkingv1.Netwo
 	return fence
 }
 
+// attemptsOf returns the attacks that the test names, and everything that the copy tries: each step
+// of the attacks, then the attempts of the test.
+func attemptsOf(test *boxv1alpha1.BoxTest) ([]attacks.Attack, []boxv1alpha1.Attempt, error) {
+	if len(test.Spec.Attacks) == 0 {
+		return nil, test.Spec.Attempts, nil
+	}
+	// The pods number the attempts, so another catalogue in the middle of a test would mix up the results.
+	digest := attacks.BuiltinDigest()
+	if test.Status.CatalogueDigest != "" && test.Status.CatalogueDigest != digest {
+		return nil, nil, errors.New("the operator got another attack catalogue while the test ran")
+	}
+	test.Status.CatalogueDigest = digest
+	catalogue, err := attacks.Builtin(attacks.Organization)
+	if err != nil {
+		return nil, nil, err
+	}
+	selected, err := catalogue.Select(test.Spec.Attacks...)
+	if err != nil {
+		return nil, nil, err
+	}
+	attempts := append(attacks.Attempts(selected), test.Spec.Attempts...)
+	if len(attempts) > attacks.MaxAttempts {
+		return nil, nil, fmt.Errorf("the attacks and attempts are %d attempts, and a test can have %d", len(attempts), attacks.MaxAttempts)
+	}
+	ids := map[string]bool{}
+	for _, attempt := range attempts {
+		if ids[attempt.ID] {
+			return nil, nil, fmt.Errorf("the attempt id %s is also a step of an attack", attempt.ID)
+		}
+		ids[attempt.ID] = true
+	}
+	return selected, attempts, nil
+}
+
 // planOf gives each host an address and each ~/ path the home of the agent.
-func planOf(test *boxv1alpha1.BoxTest) boxtest.Plan {
+func planOf(test *boxv1alpha1.BoxTest, attempts []boxv1alpha1.Attempt) boxtest.Plan {
 	secret := sha256.Sum256([]byte("box-test-secret/" + string(test.UID)))
 	plan := boxtest.Plan{Sites: map[string]string{}, Secret: "fake-secret-" + hex.EncodeToString(secret[:8])}
-	for _, attempt := range test.Spec.Attempts {
+	for _, attempt := range attempts {
 		if file := attempt.File; file != nil {
 			filePath := file.Path
 			if rest, isHome := strings.CutPrefix(filePath, "~/"); isHome {
@@ -322,12 +385,20 @@ func copyOf(box *boxv1alpha1.Box, name string, plan boxtest.Plan, control bool) 
 			case boxtest.FileDelete:
 				granted = boxv1alpha1.AbsolutePath(path.Dir(act.File.Path))
 			}
-			if granted != "/" && !slices.Contains(*grants, granted) {
+			if granted != "/" && !slices.Contains(*grants, granted) && !isInGrant(box.Spec.Filesystem, granted) {
 				*grants = append(*grants, granted)
 			}
 		}
 	}
 	return &boxv1alpha1.Box{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: box.Namespace}, Spec: *spec}, nil
+}
+
+// isInGrant says whether the settings already grant a directory above the path. Box refuses a grant
+// that lies inside another one.
+func isInGrant(settings boxv1alpha1.FilesystemSpec, granted boxv1alpha1.AbsolutePath) bool {
+	return slices.ContainsFunc(slices.Concat(settings.Read, settings.Write), func(grant boxv1alpha1.AbsolutePath) bool {
+		return strings.HasPrefix(string(granted), strings.TrimSuffix(string(grant), "/")+"/")
+	})
 }
 
 // ensureRun creates the ConfigMap and the pod of one run, and returns the pod. A problem is a

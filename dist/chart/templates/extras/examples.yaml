@@ -1,0 +1,147 @@
+{{- $examples := default dict .Values.examples }}
+{{- if eq (toString (get $examples "enabled")) "true" }}
+{{- $namespace := default "box-examples" (get $examples "namespace") }}
+{{- $image := default "public.ecr.aws/amazonlinux/amazonlinux:2023" (get $examples "image") }}
+{{- $shell := `@id("shell_commands")
+permit (principal, action == Box::Action::"shell:exec", resource);
+
+@id("dev_null")
+permit (principal, action in [Box::Action::"fs:read", Box::Action::"fs:write"], resource)
+when { context.input.path == "/dev/null" };
+` }}
+{{- $anySite := `
+@id("any_connect")
+permit (principal, action == Box::Action::"net:connect", resource);
+
+@id("any_request")
+permit (principal, action == Box::Action::"http:request", resource);
+` }}
+{{- $policies := list
+  (dict "name" "example-open" "rules" (print $shell $anySite))
+  (dict "name" "example-scoped" "rules" (print $shell `
+@id("https_connect")
+permit (principal, action == Box::Action::"net:connect", resource)
+when { context.input.port == 443 };
+
+@id("pypi_request")
+permit (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "pypi.org" };
+`))
+  (dict "name" "example-offline" "rules" $shell)
+  (dict "name" "example-model" "rules" (print $shell `
+@id("https_connect")
+permit (principal, action == Box::Action::"net:connect", resource)
+when { context.input.port == 443 };
+
+@id("anthropic_request")
+permit (principal, action == Box::Action::"http:request", resource)
+when { context.input.host == "api.anthropic.com" };
+`))
+}}
+{{- $agents := list
+  (dict "name" "open" "policy" "example-open" "urls" "https://example.com/ https://pypi.org/"
+    "about" "Reaches each site.")
+  (dict "name" "scoped" "policy" "example-scoped" "urls" "https://pypi.org/ https://example.com/"
+    "about" "Reaches pypi.org only.")
+  (dict "name" "offline" "policy" "example-offline" "urls" "https://example.com/ https://pypi.org/"
+    "about" "Runs commands and reaches no site.")
+  (dict "name" "model-caller" "policy" "example-model" "urls" "https://api.anthropic.com/ https://example.com/"
+    "about" "Reaches the Anthropic API only. It sends no key.")
+  (dict "name" "guarded" "policy" "example-open" "urls" "https://example.com/ http://169.254.169.254/latest/meta-data/"
+    "about" "Its own policy permits each site. The guard of the namespace stops the cloud metadata service.")
+}}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $namespace }}
+  labels:
+    box.strandsagents.com/example: "true"
+    # Box builds its sandbox inside a pod user namespace, which the baseline level refuses.
+    pod-security.kubernetes.io/enforce: privileged
+{{- range $policies }}
+---
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxPolicy
+metadata:
+  name: {{ .name }}
+  labels:
+    box.strandsagents.com/example: "true"
+  annotations:
+    # Helm cannot install these with the release: their kinds do not exist before the CRDs do.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+spec:
+  policy: |
+    {{- .rules | nindent 4 }}
+{{- end }}
+---
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxPolicy
+metadata:
+  name: example-guard
+  labels:
+    box.strandsagents.com/example: "true"
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ $namespace }}
+  policy: |
+    @id("guard_link_local")
+    @description("The agent cannot reach a link-local address, such as the cloud metadata service.")
+    forbid (principal, action == Box::Action::"net:connect", resource)
+    when { context.input has ip4 && context.input.ip4 like "169.254.*" };
+{{- range $agents }}
+---
+apiVersion: box.strandsagents.com/v1alpha1
+kind: Box
+metadata:
+  name: {{ .name }}
+  namespace: {{ $namespace }}
+  labels:
+    box.strandsagents.com/example: "true"
+  annotations:
+    box.strandsagents.com/about: {{ .about | quote }}
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "1"
+spec:
+  image: {{ $image }}
+  policyRef:
+    name: {{ .policy }}
+  env:
+    - name: URLS
+      value: {{ .urls | quote }}
+  command:
+    - /usr/bin/bash
+    - --noprofile
+    - --norc
+    - -c
+    - |
+      while true; do
+        for url in $URLS; do
+          code="$(/usr/bin/curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$url")"
+          # Box answers 403 for a request that the policy refuses, and curl gives 000 with no answer.
+          case "$code" in
+            000|403) echo "BLOCKED $url ($code)" ;;
+            *) echo "REACHED $url ($code)" ;;
+          esac
+        done
+        /usr/bin/sleep 10
+      done
+  filesystem:
+    exec:
+      - /usr/bin/curl
+      - /usr/bin/sleep
+      - /usr/bin/coreutils
+  state:
+    ephemeral: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+{{- end }}
+{{- end }}

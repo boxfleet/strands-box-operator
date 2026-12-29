@@ -1,0 +1,49 @@
+# Three equal agents behind one address. Each agent serves HTTP on port 8080 and answers with its
+# own name. The operator makes the Boxes web-0, web-1 and web-2 and the Service web.
+# Try it from another pod of the cluster: curl http://web.agents:8080/
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxSet
+metadata:
+  name: web
+  namespace: agents
+spec:
+  replicas: 3
+  template:
+    image: amazonlinux:2023
+    policyRef:
+      name: agent-web
+    ports:
+      - name: http
+        port: 8080
+    command:
+      - /usr/bin/python3.9
+      - -c
+      - |
+        import http.server, socket
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = (socket.gethostname() + "\n").encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        http.server.HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    filesystem:
+      # Box gives the agent no file of the image without a grant. Python reads its library and
+      # the shared libraries, and loads its compiled modules.
+      read:
+        - /usr/lib64
+        - /usr/lib/python3.9
+      exec:
+        - /usr/bin/python3.9
+        - /usr/lib64/python3.9/lib-dynload
+    state:
+      ephemeral: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi

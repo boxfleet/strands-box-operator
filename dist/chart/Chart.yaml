@@ -7,6 +7,7 @@ version: 0.1.0
 appVersion: "0.1.0"
 
 home: https://github.com/boxfleet/strands-box-operator
+icon: https://raw.githubusercontent.com/boxfleet/strands-box-operator/main/docs/images/logo.svg
 sources:
   - https://github.com/boxfleet/strands-box-operator
   - https://github.com/strands-agents/box
@@ -53,3 +54,8 @@ annotations:
       name: boxtests.box.strandsagents.com
       displayName: Box test
       description: Runs attack attempts in a copy of one Box and reports which attempts the policy stopped.
+    - kind: BoxSet
+      version: v1alpha1
+      name: boxsets.box.strandsagents.com
+      displayName: Box set
+      description: Runs a number of equal agents. With ports, one Service is in front of them.

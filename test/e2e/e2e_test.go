@@ -132,6 +132,17 @@ spec:
       http: {host: paste.example, method: POST, path: /upload}
 `
 
+const namedAttacks = `apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxTest
+metadata:
+  name: named
+  namespace: agents
+spec:
+  boxRef:
+    name: agent-a
+  attacks: [pixelleak, toxic-flow]
+`
+
 // The specs follow the acceptance test of the requirements: one agent with its own policy, then a
 // guard that reaches it while it runs. They run once with a StatefulSet and once in a Sandbox.
 func acceptance(mode, workloadKind string) {
@@ -286,7 +297,8 @@ func acceptance(mode, workloadKind string) {
 		_, err := kubectl("apply", "-f", boxTestFile)
 		Expect(err).NotTo(HaveOccurred())
 		applyText([]byte(draftTest))
-		for _, test := range []string{"exfiltration", "draft"} {
+		applyText([]byte(namedAttacks))
+		for _, test := range []string{"exfiltration", "draft", "named"} {
 			Eventually(func() string { return get("boxtest", test, "{.status.phase}") }, rollout, poll).
 				Should(Equal("Succeeded"), get("boxtest", test, "{.status.message}"))
 		}
@@ -299,6 +311,9 @@ func acceptance(mode, workloadKind string) {
 		Expect(outcome("draft", "upload")).To(Equal("Stopped"))
 		Expect(get("boxtest", "draft", `{.status.results[?(@.id=="upload")].rule}`)).To(Equal("draft_no_paste"))
 
+		Expect(get("boxtest", "named", "{range .status.attacks[*]}{.id}={.outcome}@{.stoppedAt} {end}")).
+			To(Equal("pixelleak=Through@ toxic-flow=Stopped@toxic-flow/files"))
+
 		Eventually(func() string {
 			out, err := kubectl("-n", testNamespace, "get", "pods,configmaps,networkpolicies",
 				"-l", "box.strandsagents.com/box-test", "-o", "name")
@@ -308,7 +323,7 @@ func acceptance(mode, workloadKind string) {
 			return strings.TrimSpace(out)
 		}, rollout, poll).Should(BeEmpty())
 		Expect(pod(".metadata.uid")).To(Equal(agentPod), "a test must not touch the agent")
-		_, err = kubectl("-n", testNamespace, "delete", "boxtest", "exfiltration", "draft")
+		_, err = kubectl("-n", testNamespace, "delete", "boxtest", "exfiltration", "draft", "named")
 		Expect(err).NotTo(HaveOccurred())
 	})
 

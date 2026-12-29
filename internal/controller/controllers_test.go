@@ -332,7 +332,7 @@ var _ = Describe("Box controller", func() {
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(report.Spec.Box).To(Equal(boxv1alpha1.BoxReference{Namespace: namespace, Name: agentName}))
 			g.Expect(report.Spec.LoadedDigest).To(Equal(first))
-			g.Expect(report.Spec.Policies).To(Equal([]boxv1alpha1.LoadedPolicy{{Name: own.Name, Digest: first}}))
+			g.Expect(report.Spec.Policies).To(Equal([]boxv1alpha1.LoadedPolicy{{Name: own.Name, Digest: first, Generation: 1}}))
 			g.Expect(report.Spec.Checked).To(HaveLen(3))
 			g.Expect(report.Spec.Unsafe).To(BeEmpty())
 		}).Should(Succeed())
@@ -352,7 +352,7 @@ var _ = Describe("Box controller", func() {
 		report, err := reportOf(box)()
 		Expect(err).NotTo(HaveOccurred())
 		Expect(report.Spec.LoadedDigest).To(Equal(first))
-		Expect(report.Spec.Policies).To(Equal([]boxv1alpha1.LoadedPolicy{{Name: own.Name, Digest: first}}))
+		Expect(report.Spec.Policies).To(Equal([]boxv1alpha1.LoadedPolicy{{Name: own.Name, Digest: first, Generation: 1}}))
 
 		By("keeping the old digest when the box refuses the new file")
 		boxSays(pod, records.Run{Digest: first, Enforcement: enforced, PolicyRefusal: "line 2: unknown action", RefusedDigest: second})
@@ -368,7 +368,8 @@ var _ = Describe("Box controller", func() {
 			g.Expect(err).NotTo(HaveOccurred())
 			g.Expect(report.Spec.LoadedDigest).To(Equal(second))
 			g.Expect(report.Spec.Policies).To(Equal([]boxv1alpha1.LoadedPolicy{
-				{Name: own.Name, Digest: first}, {Name: guard.Name, Digest: boxconfig.Digest(guardText)}}))
+				{Name: own.Name, Digest: first, Generation: 1},
+				{Name: guard.Name, Digest: boxconfig.Digest(guardText), Generation: 1}}))
 		}).Should(Succeed())
 
 		By("taking the guard out of the file when it is deleted")
@@ -381,6 +382,60 @@ var _ = Describe("Box controller", func() {
 			_, err := reportOf(box)()
 			return apierrors.IsNotFound(err)
 		}).Should(BeTrue())
+	})
+
+	It("counts in the status of a policy the agents that loaded its current spec", func() {
+		namespace := newNamespace()
+		own := newPolicy("own-"+namespace, ownText, nil)
+		guard := newPolicy("guard-"+namespace, guardText, inNamespaces(namespace))
+		first, second := newBox(namespace, "first", own.Name), newBox(namespace, "second", own.Name)
+		firstRef := boxv1alpha2.BoxReference{Namespace: namespace, Name: "first"}
+		secondRef := boxv1alpha2.BoxReference{Namespace: namespace, Name: "second"}
+		statusOf := func(policy *boxv1alpha2.BoxPolicy) func() boxv1alpha2.BoxPolicyStatus {
+			return func() boxv1alpha2.BoxPolicyStatus {
+				current := &boxv1alpha2.BoxPolicy{}
+				_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(policy), current)
+				current.Status.Conditions = nil
+				return current.Status
+			}
+		}
+		status := func(generation int64, boxes, loaded int32, notLoaded ...boxv1alpha2.BoxReference) boxv1alpha2.BoxPolicyStatus {
+			return boxv1alpha2.BoxPolicyStatus{ObservedGeneration: generation, Boxes: boxes, Loaded: loaded, NotLoaded: notLoaded}
+		}
+
+		Eventually(statusOf(own)).Should(Equal(status(1, 2, 0, firstRef, secondRef)))
+		Eventually(statusOf(guard)).Should(Equal(status(1, 2, 0, firstRef, secondRef)))
+
+		pod := startPod(first)
+		boxSays(pod, records.Run{Digest: boxconfig.Digest(ownText + "\n" + guardText), Enforcement: enforced})
+		Eventually(statusOf(own)).Should(Equal(status(1, 2, 1, secondRef)))
+		Eventually(statusOf(guard)).Should(Equal(status(1, 2, 1, secondRef)))
+
+		By("counting no agent as loaded after the policy changes")
+		changed := ownText + " // changed"
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(own), own); err != nil {
+				return err
+			}
+			own.Spec.Policy = changed
+			return k8sClient.Update(ctx, own)
+		}).Should(Succeed())
+		Eventually(statusOf(own)).Should(Equal(status(2, 2, 0, firstRef, secondRef)))
+		Expect(statusOf(guard)()).To(Equal(status(1, 2, 1, secondRef)))
+
+		boxSays(pod, records.Run{Digest: boxconfig.Digest(changed + "\n" + guardText), Enforcement: enforced})
+		Eventually(statusOf(own)).Should(Equal(status(2, 2, 1, secondRef)))
+
+		By("leaving out a suspended agent")
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(second), second); err != nil {
+				return err
+			}
+			second.Spec.Suspend = true
+			return k8sClient.Update(ctx, second)
+		}).Should(Succeed())
+		Eventually(statusOf(own)).Should(Equal(status(2, 1, 1)))
+		Eventually(statusOf(guard)).Should(Equal(status(1, 1, 1)))
 	})
 
 	It("reports a box that only logs as unsafe", func() {

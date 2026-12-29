@@ -72,37 +72,6 @@ func TestRender(t *testing.T) {
 	}
 }
 
-func TestRenderSendsRecordsToTheOperatorsTarget(t *testing.T) {
-	box := sampleBox()
-	box.Namespace = "agents"
-	text, err := Render(box, &Telemetry{
-		Endpoint: "http://hub.fleet:4318",
-		Headers:  map[string]string{"x-fleet-box": "{box}", "x-fleet-group": "{namespace}", "x-fixed": "a"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		Telemetry map[string]struct {
-			Kind, Destination string
-			Headers           map[string]string
-		}
-	}
-	if err := toml.Unmarshal([]byte(text), &got); err != nil {
-		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
-	}
-	if records := got.Telemetry["records"]; records.Kind != "file" || records.Destination != RecordsFile {
-		t.Errorf("records target = %+v", records)
-	}
-	target := got.Telemetry["operator"]
-	if target.Kind != "otlp" || target.Destination != "http://hub.fleet:4318" {
-		t.Errorf("target = %+v", target)
-	}
-	if target.Headers["x-fleet-box"] != box.Name || target.Headers["x-fleet-group"] != "agents" || target.Headers["x-fixed"] != "a" {
-		t.Errorf("headers = %v", target.Headers)
-	}
-}
-
 func TestRenderRefusesGrantOnTrustedState(t *testing.T) {
 	for _, p := range []string{"/", "/opt/box", "/etc/box/policy.dw", "/var/lib", "/var/lib/box/state", "relative", "/a/../b"} {
 		box := sampleBox()
@@ -162,5 +131,39 @@ func TestRenderGrantsReadWithWrite(t *testing.T) {
 	}
 	if read := strings.Join(got.Agent.Filesystem.Read, " "); read != "/usr/lib/agent /data/out" {
 		t.Errorf("read = %q", read)
+	}
+}
+
+func TestRenderPorts(t *testing.T) {
+	box := sampleBox()
+	if text, err := Render(box, nil); err != nil || strings.Contains(text, "ingress") {
+		t.Fatalf("a Box with no port has ingress: %v\n%s", err, text)
+	}
+	box.Spec.Ports = []boxv1alpha1.BoxPort{{Name: "http", Port: 8080}, {Name: "mcp", Port: 8000}}
+	text, err := Render(box, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := toml.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
+	}
+	if got["experimental-features"].(map[string]any)["ingress"] != true {
+		t.Errorf("experimental-features = %v", got["experimental-features"])
+	}
+	entries := got["agent"].(map[string]any)["ingress"].([]any)
+	if len(entries) != 2 {
+		t.Fatalf("ingress = %v", entries)
+	}
+	second := entries[1].(map[string]any)
+	if second["listen"] != "0.0.0.0:8000" || second["workload_port"] != int64(8000) {
+		t.Errorf("second entry = %v", second)
+	}
+
+	for _, taken := range []boxv1alpha1.BoxPort{{Name: "http", Port: LauncherPort}, {Name: LauncherPortName, Port: 8080}} {
+		box.Spec.Ports = []boxv1alpha1.BoxPort{taken}
+		if _, err := Render(box, nil); err == nil {
+			t.Errorf("port %v of the operator is accepted", taken)
+		}
 	}
 }

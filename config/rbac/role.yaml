@@ -28,6 +28,17 @@ rules:
   - patch
   - watch
 - apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - update
+  - watch
+- apiGroups:
   - agents.x-k8s.io
   resources:
   - sandboxes
@@ -55,21 +66,33 @@ rules:
   - box.strandsagents.com
   resources:
   - boxes
-  - boxpolicies
   verbs:
+  - create
+  - delete
   - get
   - list
+  - update
   - watch
 - apiGroups:
   - box.strandsagents.com
   resources:
   - boxes/status
   - boxpolicies/status
+  - boxsets/status
   - boxtests/status
   verbs:
   - get
   - patch
   - update
+- apiGroups:
+  - box.strandsagents.com
+  resources:
+  - boxpolicies
+  - boxsets
+  verbs:
+  - get
+  - list
+  - watch
 - apiGroups:
   - box.strandsagents.com
   resources:

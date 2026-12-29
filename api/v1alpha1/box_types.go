@@ -116,6 +116,20 @@ type PolicyReference struct {
 	Name string `json:"name"`
 }
 
+// BoxPort is one port on which the agent serves callers.
+type BoxPort struct {
+	// +kubebuilder:validation:Pattern=`^[a-z]([-a-z0-9]{0,13}[a-z0-9])?$`
+	// +required
+	Name string `json:"name"`
+	// port is the port of the pod that callers use. The agent listens on the same port inside its
+	// sandbox, on 127.0.0.1 or 0.0.0.0. The operator keeps port 8686 for itself.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:validation:XValidation:rule="self != 8686",message="port 8686 belongs to the operator"
+	// +required
+	Port int32 `json:"port"`
+}
+
 // BoxSpec is one agent.
 type BoxSpec struct {
 	// image holds the agent. It needs no Box binary: the operator adds Box to the pod.
@@ -151,6 +165,15 @@ type BoxSpec struct {
 	// +kubebuilder:validation:MaxItems=16
 	// +optional
 	PolicyRefs []PolicyReference `json:"policyRefs,omitempty"`
+
+	// ports lets callers reach the agent. Box relays each TCP connection to the agent, and no policy
+	// rule covers a caller: the network of the cluster decides who can connect.
+	// +listType=map
+	// +listMapKey=port
+	// +kubebuilder:validation:MaxItems=5
+	// +kubebuilder:validation:XValidation:rule="self.all(a, self.exists_one(b, b.name == a.name))",message="each port needs its own name"
+	// +optional
+	Ports []BoxPort `json:"ports,omitempty"`
 
 	// state stores the box's own data. The agent cannot reach it.
 	// +optional

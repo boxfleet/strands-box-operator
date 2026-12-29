@@ -84,6 +84,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
 			$(KIND) create cluster --name $(KIND_CLUSTER) --kubeconfig $(E2E_KUBECONFIG) ;; \
 	esac
+	@hack/kind-user-namespaces.sh $(KIND_CLUSTER)
 
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
@@ -112,6 +113,12 @@ lint-config: golangci-lint ## Verify golangci-lint linter configuration
 build: manifests generate fmt vet ## Build manager binary.
 	go build -o bin/manager cmd/main.go
 
+BOXTESTER_DIR ?= ../boxtester
+
+.PHONY: attacks
+attacks: ## Copy the attack list of boxtester from BOXTESTER_DIR.
+	cp "$(BOXTESTER_DIR)/attacks.yaml" internal/attacks/attacks.yaml
+
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
 	go run ./cmd/main.go
@@ -138,6 +145,23 @@ helm-chart: manifests kustomize ## Regenerate the Helm chart in dist/chart from 
 	kubebuilder edit --plugins=helm/v2-alpha --force
 	# The chart generator writes one Deployment only, so the gateway's comes from hack/chart.
 	cp hack/chart/gateway-deployment.yaml dist/chart/templates/extras/gateway-deployment.yaml
+	cp hack/chart/examples.yaml dist/chart/templates/extras/examples.yaml
+	# The generator also writes the chart test workflow, which would start for each tag and each branch.
+	perl -0pi -e 's/on:\n  push:\n  pull_request:/on:\n  push:\n    branches: [main]\n  pull_request:/' .github/workflows/test-chart.yml
+
+# The bundle is what OperatorHub.io lists. For a release, pass the released images:
+# make bundle VERSION=1.2.3 IMG=<operator image>@<digest> RUNTIME_IMG=<runtime image>@<digest>
+VERSION ?= 0.0.0
+
+.PHONY: bundle
+# config/samples lists two examples only, so the other examples of the catalog page are added here.
+bundle: manifests kustomize operator-sdk ## Generate and validate the OLM bundle in bundle/.
+	{ "$(KUSTOMIZE)" build config/manifests; \
+	  for sample in guard boxset boxtest; do echo ---; cat config/samples/strands_v1alpha1_$$sample.yaml; done; } \
+		| sed -e 's|controller:latest|$(IMG)|' -e 's|box-runtime:latest|$(RUNTIME_IMG)|' \
+		| "$(OPERATOR_SDK)" generate bundle -q --overwrite --version $(VERSION) \
+			--package strands-box-operator --channels alpha --default-channel alpha
+	"$(OPERATOR_SDK)" bundle validate ./bundle --select-optional suite=operatorframework
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.
@@ -205,6 +229,7 @@ KUSTOMIZE ?= $(LOCALBIN)/kustomize
 CONTROLLER_GEN ?= $(LOCALBIN)/controller-gen
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 GOLANGCI_LINT = $(LOCALBIN)/golangci-lint
+OPERATOR_SDK ?= $(LOCALBIN)/operator-sdk
 
 ## Tool Versions
 KUSTOMIZE_VERSION ?= v5.8.1
@@ -221,10 +246,17 @@ ENVTEST_K8S_VERSION ?= $(shell v='$(call gomodver,k8s.io/api)'; \
   printf '%s\n' "$$v" | sed -E 's/^v?[0-9]+\.([0-9]+).*/1.\1/')
 
 GOLANGCI_LINT_VERSION ?= v2.13.1
+OPERATOR_SDK_VERSION ?= v1.42.3
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.
 $(KUSTOMIZE): $(LOCALBIN)
 	$(call go-install-tool,$(KUSTOMIZE),sigs.k8s.io/kustomize/kustomize/v5,$(KUSTOMIZE_VERSION))
+
+.PHONY: operator-sdk
+operator-sdk: $(OPERATOR_SDK) ## Download operator-sdk locally if necessary.
+$(OPERATOR_SDK): | $(LOCALBIN)
+	curl -fsSL -o "$(OPERATOR_SDK)" "https://github.com/operator-framework/operator-sdk/releases/download/$(OPERATOR_SDK_VERSION)/operator-sdk_$$(go env GOOS)_$$(go env GOARCH)"
+	chmod +x "$(OPERATOR_SDK)"
 
 .PHONY: controller-gen
 controller-gen: $(CONTROLLER_GEN) ## Download controller-gen locally if necessary.

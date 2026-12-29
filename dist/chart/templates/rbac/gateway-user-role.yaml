@@ -20,6 +20,7 @@ rules:
   - box.strandsagents.com
   resources:
   - boxes
+  - boxsets
   - boxpolicies
   verbs:
   - get

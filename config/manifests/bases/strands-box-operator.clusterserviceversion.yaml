@@ -1,0 +1,111 @@
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  annotations:
+    alm-examples: '[]'
+    capabilities: Basic Install
+    categories: Security, AI/Machine Learning
+    containerImage: controller:latest
+    description: Run AI agents on Kubernetes in a sandbox, and change what they may do while they run.
+    repository: https://github.com/boxfleet/strands-box-operator
+    support: Boxfleet
+  name: strands-box-operator.v0.0.0
+  namespace: placeholder
+spec:
+  apiservicedefinitions: {}
+  customresourcedefinitions:
+    owned:
+    - description: Runs one agent from any image in a Strands Box.
+      displayName: Box
+      kind: Box
+      name: boxes.box.strandsagents.com
+      version: v1alpha1
+    - description: A cluster-wide policy. A Box names its own policy, and a policy with a namespace selector is a guard that can only forbid.
+      displayName: Box policy
+      kind: BoxPolicy
+      name: boxpolicies.box.strandsagents.com
+      version: v1alpha2
+    - description: A cluster-wide policy. A Box names its own policy, and a policy with a namespace selector is a guard that can only forbid.
+      displayName: Box policy
+      kind: BoxPolicy
+      name: boxpolicies.box.strandsagents.com
+      version: v1alpha1
+    - description: Written by the operator for each running Box. Names the policies that the Box loaded, with their digests.
+      displayName: Box report
+      kind: BoxReport
+      name: boxreports.box.strandsagents.com
+      version: v1alpha1
+    - description: Runs a number of equal agents. With ports, one Service is in front of them.
+      displayName: Box set
+      kind: BoxSet
+      name: boxsets.box.strandsagents.com
+      version: v1alpha1
+    - description: Runs attack attempts in a copy of one Box and reports which attempts the policy stopped.
+      displayName: Box test
+      kind: BoxTest
+      name: boxtests.box.strandsagents.com
+      version: v1alpha1
+  description: |
+    The operator runs each AI agent in a [Strands Box](https://github.com/strands-agents/box) and gives it one
+    policy file, joined from its own policies and the guards of its namespace. When you change a policy, the
+    agent gets the new rules without a restart.
+
+    ## What you get
+
+    - **Any image as an agent.** A `Box` runs one agent. Its image needs no Box inside.
+    - **A policy for each agent.** A `BoxPolicy` says which sites the agent may reach, and what it may run,
+      read and write through the shell of Box.
+    - **Guards for whole namespaces.** A guard is a policy with a `namespaceSelector`. It reaches every agent
+      of those namespaces and can only forbid.
+    - **A report from the box itself.** A `BoxReport` names the policies that the running box says it loaded.
+    - **Attack tests.** A `BoxTest` tries attacks in a copy of one agent and says which ones the policy stopped.
+    - **Equal agents behind one address.** A `BoxSet` runs a number of copies of one agent.
+    - **A web console.** See each agent and change its policy with forms, using your own Kubernetes token.
+
+    ## Requirements
+
+    - Kubernetes 1.33 or newer, with user namespaces for pods and the `ProcMountType` feature.
+    - Namespaces for agents with the Pod Security level `privileged`.
+    - Agent images with glibc 2.34 or newer.
+
+    See the [README](https://github.com/boxfleet/strands-box-operator#readme) for the full requirements, the
+    console and the examples.
+  displayName: Strands Box Operator
+  icon:
+  - base64data: PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+CiAgPHBvbHlnb24gcG9pbnRzPSIxNiwyLjQgMjcuMSw3Ljc1IDI5Ljg0LDE5Ljc2IDIyLjE2LDI5LjM5IDkuODQsMjkuMzkgMi4xNiwxOS43NiA0LjksNy43NSIgZmlsbD0iIzNiNmZlMCIgc3Ryb2tlPSIjM2I2ZmUwIiBzdHJva2Utd2lkdGg9IjMiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8ZyBmaWxsPSIjZmZmIj4KICAgIDxyZWN0IHg9IjguMiIgeT0iOCIgd2lkdGg9IjQuOCIgaGVpZ2h0PSI0LjgiIHJ4PSIuODYiLz4KICAgIDxyZWN0IHg9IjEzLjgiIHk9IjgiIHdpZHRoPSI0LjgiIGhlaWdodD0iNC44IiByeD0iLjg2Ii8+CiAgICA8cmVjdCB4PSIxOS40IiB5PSI4IiB3aWR0aD0iNC44IiBoZWlnaHQ9IjQuOCIgcng9Ii44NiIvPgogICAgPHJlY3QgeD0iOC4yIiB5PSIxMy42IiB3aWR0aD0iNC44IiBoZWlnaHQ9IjQuOCIgcng9Ii44NiIvPgogICAgPHJlY3QgeD0iOC4yIiB5PSIxOS4yIiB3aWR0aD0iNC44IiBoZWlnaHQ9IjQuOCIgcng9Ii44NiIvPgogIDwvZz4KICA8cmVjdCB4PSIxMy44IiB5PSIxMy42IiB3aWR0aD0iNC44IiBoZWlnaHQ9IjQuOCIgcng9Ii44NiIgZmlsbD0iIzhmZjBjNiIvPgo8L3N2Zz4K
+    mediatype: image/svg+xml
+  install:
+    spec:
+      deployments: null
+    strategy: ""
+  installModes:
+  - supported: false
+    type: OwnNamespace
+  - supported: false
+    type: SingleNamespace
+  - supported: false
+    type: MultiNamespace
+  - supported: true
+    type: AllNamespaces
+  keywords:
+  - ai-agents
+  - sandbox
+  - policy
+  - security
+  - strands
+  links:
+  - name: Source code
+    url: https://github.com/boxfleet/strands-box-operator
+  - name: Architecture
+    url: https://github.com/boxfleet/strands-box-operator/blob/main/docs/architecture.md
+  - name: Strands Box
+    url: https://github.com/strands-agents/box
+  maintainers:
+  - email: 88611799+idanl21@users.noreply.github.com
+    name: Idan Levi
+  maturity: alpha
+  minKubeVersion: 1.33.0
+  provider:
+    name: Boxfleet
+    url: https://github.com/boxfleet
+  version: 0.0.0

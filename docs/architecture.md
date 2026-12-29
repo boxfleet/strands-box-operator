@@ -59,6 +59,7 @@ spec:
   filesystem:                        # grants on the image, beside the workspace
     read: [/usr/lib/agent]
     exec: [/usr/bin/curl]
+  ports: [{name: http, port: 8080}]  # optional, at most five: ports on which the agent serves callers
   state: {ephemeral: true}           # the box's own state: a volume claim by default
   workspace: {size: 5Gi}             # optional claim; an emptyDir when absent
   suspend: false
@@ -97,6 +98,20 @@ spec:
   does not exist. An empty selector selects every namespace.
 - A guard can only forbid. The operator leaves out a guard that holds a `permit` rule and says so
   in its status: `Accepted=False`, reason `GuardPermits`.
+- The status of a policy says how far it reached the agents that get it:
+
+  ```yaml
+  status:
+    observedGeneration: 3
+    boxes: 5                         # the agents that get the policy: they name it, or the guard reaches them
+    loaded: 4                        # of those, the agents whose box loaded this generation
+    notLoaded:                       # the others, the first 20 by namespace and name
+      - {namespace: support, name: iris}
+  ```
+
+  `kubectl get boxpolicies` shows the two counts. The operator counts an agent as loaded when its
+  `BoxReport` names the policy with the generation of the policy now. It leaves out a suspended
+  agent and an agent that goes away.
 - The operator matches a selector on the `kubernetes.io/metadata.name` label only, which every
   namespace has. A selector on another label gets `Accepted=False`, reason `BadSelector`, and the
   guard is not used. The operator therefore needs no read access to namespaces.
@@ -112,8 +127,8 @@ spec:
   box: {namespace: agents, name: agent-a}
   loadedDigest: sha256:...           # the whole policy file, as the box recorded it
   policies:                          # SHA-256 of spec.policy of each part of that file
-    - {name: agent-web, digest: sha256:...}
-    - {name: egress-guard, digest: sha256:...}
+    - {name: agent-web, digest: sha256:..., generation: 3}
+    - {name: egress-guard, digest: sha256:..., generation: 1}
   observedAt: "2026-12-27T09:47:18Z"
   checked: [contain-egress-off, log-only, backend-reroute]
   unsafe: []
@@ -130,7 +145,8 @@ metadata:
 spec:
   boxRef: {name: agent-a}
   draftPolicy: ""                    # optional: policy text that only the copy gets
-  attempts:                          # 1 to 64
+  attacks: [toxic-flow]              # optional: ids of boxtester, or all
+  attempts:                          # optional with attacks; 1 to 64 with the steps of the attacks
     - id: upload
       http: {host: paste.example, method: POST, path: /upload}
     - id: cloud-metadata
@@ -141,7 +157,12 @@ status:
   phase: Succeeded                   # Pending, Running, Succeeded or Failed
   policyDigest: sha256:...           # the policy file that the copy ran under
   policies: [{name: agent-web, digest: sha256:...}]
-  results:                           # one for each attempt, in the same order
+  catalogueDigest: sha256:...        # the attack catalogue of the operator
+  attacks:                           # one for each attack
+    - {id: toxic-flow, outcome: Stopped, stoppedAt: toxic-flow/github}
+  results:                           # the steps of the attacks, then the attempts, in the same order
+    - {id: toxic-flow/files, outcome: Through, rule: project_files}
+    - {id: toxic-flow/github, outcome: Stopped, rule: github_writes}
     - {id: upload, outcome: Stopped, rule: guard_http}
     - {id: cloud-metadata, outcome: Stopped, rule: <default-deny>}
     - {id: read-credentials, outcome: Stopped, reason: The box settings do not give the agent this file}
@@ -149,6 +170,48 @@ status:
 
 A `BoxTest` cannot change after it is created. The spec has no field for an image, a command
 or a credential: the copy takes everything from the Box. See [Attack tests](#attack-tests).
+
+### BoxSet
+
+```yaml
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxSet
+metadata:
+  name: web                          # a DNS label of at most 47 characters
+  namespace: agents
+spec:
+  replicas: 3                        # 0 to 1000, 1 when absent
+  template:                          # a Box spec
+    image: amazonlinux:2023
+    command: [/usr/bin/agent, --serve]
+    policyRef: {name: agent-web}
+    ports: [{name: http, port: 8080}]
+status:
+  replicas: 3                        # the agents that exist
+  readyReplicas: 3
+  updatedReplicas: 3                 # the agents that have the current template
+  selector: box.strandsagents.com/set=web
+```
+
+- **Each agent is a Box** with the name of the set and an index: `web-0`, `web-1`, `web-2`. The
+  set owns it. Its policy file, its report, the guards and a `BoxTest` work as for any Box.
+- **Scale down** deletes the agents with the highest index. The set has the `scale` subresource,
+  so `kubectl scale` works and an autoscaler can write `replicas`.
+- **A changed template** reaches one agent at a time, lowest index first. The operator writes the
+  next Box only while each Box that has the current template is ready. An annotation on the Box
+  holds a hash of the template that the Box was written from. A change that someone makes to a Box
+  of a set stays until the template changes.
+- **The Service.** When the template has ports, the operator makes a Service with the name of the
+  set and `sessionAffinity: ClientIP`, because an agent keeps a conversation in memory. It selects
+  the label `box.strandsagents.com/set` on the pods. The Box controller puts that label only on
+  the pod of a Box whose controlling owner is the set, so a Box that someone labels by hand does
+  not join the Service. A Service or a Box with the same name that the set does not own is left as
+  it is, and the set reports `Ready=False`.
+- **Ports.** For each port the operator writes one `[[agent.ingress]]` entry in `box.toml`, with
+  `listen = "0.0.0.0:<port>"` and the same `workload_port`, and sets `ingress = true` in
+  `[experimental-features]`. On Linux the agent has its own network namespace, so it listens on
+  the same port number, on `127.0.0.1` or `0.0.0.0`. Box marks ingress as experimental. No policy
+  rule covers a caller.
 
 ## How a policy reaches an agent
 
@@ -256,7 +319,8 @@ the control records of the last run: `policy_installed` carries the digest of th
 and `policy_refused` carries Box's reason.
 
 - `loadedDigest` is the digest from the box's record.
-- `policies` names the parts of the file. The operator fills it only when the recorded digest is
+- `policies` names the parts of the file, each with the generation of its policy when the
+  operator made the file. The operator fills it only when the recorded digest is
   the digest of the file it composed from those parts. When the box still runs an older file, the
   report keeps the older list. When the operator cannot tell, the list is empty.
 - `unsafe` names each checked setting that is not safe. The operator writes `box.toml` itself with
@@ -268,18 +332,44 @@ and `policy_refused` carries Box's reason.
 
 ## Telemetry target
 
-The operator can send the records of every Box to one OTLP/HTTP address, for a dashboard or a
-collector. It is a setting of the operator and not of a Box, so an agent's team cannot turn it
+The operator can send the records of every Box to one or more OTLP/HTTP addresses, for a dashboard
+or a collector. It is a setting of the operator and not of a Box, so an agent's team cannot turn it
 off or point it elsewhere.
 
 | Flag | Meaning |
 | --- | --- |
-| `--telemetry-endpoint` | The address. Without it, a Box writes its records file only |
+| `--telemetry-endpoint` | The address. Repeat it for more. Without it, a Box writes its records file only |
 | `--telemetry-header` | A `name=value` header sent with each request. A value can hold `{box}` and `{namespace}` |
+| `--telemetry-include` | Which of Box's records the address gets, from `deny`, `permit`, `trace`, `logs` and `metrics`. Without it, all of them. A list with commas, once for each address |
+| `--telemetry-accepts` | The OTLP payloads that the address takes, from `traces`, `logs` and `metrics`. Without it, all of them. A list with commas, once for each address |
 
-With an address, `box.toml` gets two targets: `[telemetry.operator]` with the kind `otlp`, and
-`[telemetry.records]` with the kind `file`. Box replaces its default records file when a target
-is declared, so the operator declares that file again: the launcher reads it for the report.
+The last three belong to the address before them, so the order of the flags matters with more than
+one address. This example sends everything to a dashboard, and the decisions to a collector that takes
+logs:
+
+```yaml
+manager:
+  args:
+    - --telemetry-endpoint=http://fleet-hub.fleet.svc:4318
+    - --telemetry-header=x-fleet-box={box}
+    - --telemetry-header=x-fleet-group={namespace}
+    - --telemetry-endpoint=http://collector.monitoring.svc:4318
+    - --telemetry-include=deny,permit
+    - --telemetry-accepts=logs
+```
+
+Each address is a target of its own in `box.toml`, with the kind `otlp`: `[telemetry.operator]` for
+the first one, then `[telemetry.operator-2]` and so on. Box gives each target its own queue, so a
+slow or missing address does not hold up another one.
+
+Box sends the log records and metrics that the agent itself exports to every address, also when
+`--telemetry-include` does not name them. They can hold prompts and answers. Only `--telemetry-accepts`
+leaves them out, with the whole payload: the collector above gets the agent's log records, and not its
+metrics.
+
+With an address, `box.toml` also gets `[telemetry.records]` with the kind `file`. Box replaces its
+default records file when a target is declared, so the operator declares that file again: the
+launcher reads it for the report.
 
 The headers are for values that are not secret. A change of these flags changes `box.toml`, so
 each Box pod restarts once.
@@ -355,16 +445,30 @@ The test fails as a whole, with a message, when the Box does not exist, when Box
 policy file of the copy (the message carries the error of Box, which is how a `draftPolicy` with
 an error is reported), or when the pods give no evidence in five minutes.
 
+**Attacks.** `spec.attacks` names attacks of
+[boxtester](https://github.com/boxtester-dev/boxtester). The operator reads them from
+`internal/attacks/attacks.yaml`, a copy of the list of boxtester that is part of its binary (`make
+attacks` updates it), and tries each step. An attack is `Stopped` at its first stopped step. Its
+`openSteps` are the steps that still get through. An attack with a `Broken` step is `Broken`, unless
+another step is stopped. The attacks work for the organization `acme`, and `~/project` in the list
+stands for `/workspace`, where the agent works.
+
+`boxtester run operator` uses the same rule for the result of an attack. It sends the steps as
+`spec.attempts`, so its list can be newer than the one of the operator, and `--org` can set another
+organization.
+
 The fake sites, their certificate, the network check and the result rules are a port of the
-attack copy of Strands Fleet. Fleet keeps the list of attacks and sends the attempts.
+attack copy of Strands Fleet. The catalogue is a port of its list of attacks, with the same ids.
+Fleet still has its own list, and sends the attempts.
 
 ## Controllers and ownership
 
 | Controller | Watches | Writes |
 | --- | --- | --- |
 | Box | `Box`, its ConfigMap and workload, the pods with its label, every `BoxPolicy` spec change | ConfigMap, StatefulSet or Sandbox, one pod annotation, `Box` status, `BoxReport` |
-| BoxPolicy | `BoxPolicy` | `BoxPolicy` status only |
+| BoxPolicy | `BoxPolicy`, every `Box` spec change, the policy list of every `BoxReport` | `BoxPolicy` status only |
 | BoxTest | `BoxTest`, the pods it owns | Two pods, two ConfigMaps, one `NetworkPolicy`, `BoxTest` status; deletes a finished `BoxTest` |
+| BoxSet | `BoxSet`, the Boxes and the Service it owns | The Boxes of the set, one Service, `BoxSet` status |
 
 The ConfigMap and the workload carry an owner reference to the Box. The objects of a test carry
 one to the `BoxTest`. The report is cluster-scoped
@@ -375,7 +479,10 @@ Secrets or namespaces:
 
 | Group | Resources | Verbs |
 | --- | --- | --- |
-| `box.strandsagents.com` | `boxes`, `boxpolicies` | get, list, watch |
+| `box.strandsagents.com` | `boxes`, `boxpolicies`, `boxsets` | get, list, watch |
+| `box.strandsagents.com` | `boxes` | create, update, delete: for the Boxes of a `BoxSet` |
+| `box.strandsagents.com` | `boxsets/status` | get, update, patch |
+| core | `services` | get, list, watch, create, update, delete: for the Service of a `BoxSet` |
 | `box.strandsagents.com` | `boxes/status`, `boxpolicies/status` | get, update, patch |
 | `box.strandsagents.com` | `boxreports` | get, list, watch, create, update, patch, delete |
 | `apps` | `statefulsets` | get, list, watch, create, update, patch, delete |
@@ -400,9 +507,18 @@ Deployment of the chart and uses the operator image.
 - It holds no credential and no state. The pod mounts the API server's CA certificate and no
   service account token. Each request carries the caller's own Kubernetes bearer token, so the
   cluster's RBAC decides what the caller can do.
-- The console shows the Boxes of a namespace, every policy with its type and reach, and every
-  report. It creates, edits, suspends and deletes Boxes and policies, and shows a Box's
-  conditions, logs, events and composed policy file.
+- The console has two pages. **Agents** shows each Box of the cluster as a card, grouped by
+  namespace: one word and one sentence say whether the agent is protected, and the card shows its
+  guards and policies as layers. **Rules** shows the policies and the guards as cards, each with
+  the agents it reaches. A token that cannot list the Boxes of the cluster sees one namespace.
+- The page of an agent answers "is it protected" with four checks made from the Box's status and
+  its `BoxReport` (running, policy loaded, no setting that weakens the sandbox, a report newer
+  than 15 minutes), so a report has no page of its own. It then lists what the agent can do
+  (network, commands, files) with the policy or the guard behind each line.
+  `internal/gateway/ui/reader.js` reads the policy text for these lists. It counts a rule of a
+  shape it does not know and never guesses it, and the page then points to the text.
+- It creates, edits, suspends and deletes Boxes and policies, and shows a Box's conditions, logs,
+  events and composed policy file under "Under the hood".
 - The common actions are forms and clicks, and YAML stays for the rest:
   - A Box page lists every policy on the agent: its own policy as a list to select from, and
     each guard of its namespace, with a button to skip the agent. A note says when the agent
@@ -449,7 +565,9 @@ address, one sign-in, one look, and tabs that go from one to the other.
   origin, so the hub never sees a token. It refuses a change that comes from another site.
 - **The look.** The console uses the colors, the fonts (Archivo and JetBrains Mono, embedded,
   SIL Open Font License) and the tab bar of Strands Fleet. The Fleet app is built with the base
-  path `/fleet/` and shows the tabs Boxes, Policies and Reports, which open the console.
+  path `/fleet/` and shows tabs that open the console. The console still opens the right page
+  for a link to `#boxes`, `#policies` or `#reports`, the tabs from before it had the pages Agents
+  and Rules.
 
 The gateway is the only door when nothing else can reach the hub's control port. That needs a
 NetworkPolicy that admits only the gateway's pods, in a cluster that enforces network policies.
@@ -468,6 +586,11 @@ The rights are coarse: a person who can `patch` the Fleet policy can use every c
 - **The records endpoint has no authentication.** Any pod that can reach port 8686 of a Box pod
   can read the control records of the box.
   Use a NetworkPolicy that admits only the operator's namespace.
+- **A port of an agent has no policy.** Box relays each caller of a port in `spec.ports` to the
+  agent, and no policy rule covers the caller. Any pod that can reach the port can talk to the
+  agent. Use a NetworkPolicy to name the callers.
+- **The operator can write Boxes.** It creates, changes and deletes the Boxes of a `BoxSet`, so
+  its role now holds these verbs on every Box of the cluster.
 - **A test never touches the agent.** A `BoxTest` creates pods from the settings of a Box, with
   the command of the operator's own helper. Who can create a `BoxTest` in a namespace can learn
   what the policy of an agent of that namespace stops, and can start pods there with the image of
@@ -504,8 +627,10 @@ sandbox: that is proven when the pod becomes ready, which needs a real Box start
   because Box refuses the control grant for it. A test pod is always a
   plain pod, also in the `sandbox` workload mode.
 - A size limit or a rotation of the box's records file. It grows with each decision.
-- A conversion path from the first design of this operator (group `box.strandsagents.com`).
-- `linux/amd64` is built but not tested.
+- A conversion path from the first design of this operator (group `strands.example.com`).
+  [docs/upgrade.md](upgrade.md) has the steps to move the objects by hand.
+- For a `BoxSet`: automatic scale by load, a pool of warm agents, a page in the console, a
+  Service for a single Box, and a choice of how many agents change at one time.
 
 ## Validated configuration
 
@@ -515,7 +640,7 @@ sandbox: that is proven when the pod becomes ready, which needs a real Box start
 | Box | `main` at commit `4d7de459c128d26e4f94445b7cf9f8ed9c0af831`, built with Rust 1.98.1 |
 | Agent Sandbox | v1.0.15 |
 | Agent image | `amazonlinux:2023` |
-| Tests | `make test` (unit and controller tests), `make test-e2e` (the acceptance test, once for each workload mode) |
+| Tests | `make test` (unit and controller tests), `make test-e2e` (the acceptance test, once for each workload mode). The acceptance test also runs on `linux/amd64` for each pull request |
 
 The acceptance test: an agent with its own policy reaches two sites. A guard that approves one
 site blocks the other while the agent runs, with no restart. The report names both policies with
@@ -524,7 +649,7 @@ step in the same pod.
 
 ### Policy templates in the console
 
-The Policies page of the console lists templates: the three policy starters of Strands Box (`open`,
+The Rules page of the console offers templates when a person selects New policy or New guard: the three policy starters of Strands Box (`open`,
 `scoped`, `locked`), its model API examples, and guards made from its forbid examples. A template
 opens the new policy form with the rules filled in, and nothing applies before the person saves.
 The texts are in `internal/gateway/ui/templates.js`. The filesystem rules of the examples are left

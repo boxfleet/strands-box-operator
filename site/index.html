@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strands Box Operator: a Kubernetes operator for AI agents</title>
+<meta name="description" content="Strands Box Operator is an open source Kubernetes operator. It runs each AI agent in a Strands Box sandbox and changes its policy while the agent runs, without a restart.">
+<link rel="canonical" href="https://boxfleet.github.io/strands-box-operator/">
+<meta name="google-site-verification" content="rZRjCOujpA3adqSvosEKoeGTjUPPHNpwxae8tMsKd3E">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta name="theme-color" content="#3b6fe0">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Strands Box Operator">
+<meta property="og:title" content="Strands Box Operator: a Kubernetes operator for AI agents">
+<meta property="og:description" content="Run AI agents on Kubernetes in a sandbox, and change what they may do while they run.">
+<meta property="og:url" content="https://boxfleet.github.io/strands-box-operator/">
+<meta property="og:image" content="https://boxfleet.github.io/strands-box-operator/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The logo of Strands Box Operator, with the line: Run AI agents on Kubernetes in a sandbox, and change what they may do while they run.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="archivo-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;font-display:swap;src:url(archivo-latin-standard-normal.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:100 800;font-display:swap;src:url(jetbrains-mono-latin-wght-normal.woff2) format("woff2")}
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#0d1117);--ink:light-dark(#141a2b,#f0f3fa);--soft:light-dark(#4d586b,#a3adbd);
+  --line:light-dark(#d5dbe6,#2f3846);--link:light-dark(#2a59c4,#8fb2ff);--blue:#3b6fe0;--mint:#8ff0c6;--code:#111827}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Archivo,system-ui,sans-serif;overflow-x:clip}
+.in{max-width:1240px;margin:auto;padding-inline:clamp(16px,4vw,48px)}
+h1,h2{font-weight:700;font-stretch:112%;line-height:1.08;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h1{font-size:clamp(38px,5vw,60px)}
+h2{font-size:clamp(28px,3.4vw,40px)}
+h3{font-size:20px;line-height:1.3;margin:0 0 6px}
+p{margin:0 0 16px;max-width:66ch}
+a{color:var(--link);text-underline-offset:3px}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px;border-radius:4px}
+code,pre{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-variant-ligatures:none}
+code{font-size:.9em;overflow-wrap:anywhere}
+pre{margin:0;padding:18px 20px;background:var(--code);color:#e8edf7;border-radius:10px;font-size:14px;line-height:1.65;overflow-x:auto}
+pre code{font-size:1em;overflow-wrap:normal}
+.cmd{position:relative;margin:0 0 16px}
+.cmd pre{padding-right:84px}
+.cmd button{position:absolute;top:9px;right:9px;height:36px;padding:0 12px;border:1px solid #4a566d;border-radius:7px;background:#1f2a3f;color:#e8edf7;font:600 14px Archivo,system-ui,sans-serif;cursor:pointer}
+.cmd button:hover{background:#33415c}
+.ok{color:#7fe3b4}.no{color:#ff9d92}
+
+header .in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 28px;padding-block:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-stretch:108%;color:var(--ink);text-decoration:none}
+nav{display:flex;flex-wrap:wrap;gap:0 24px}
+nav a{color:var(--ink);text-decoration:none;padding-block:9px}
+nav a:hover{text-decoration:underline}
+
+.hero{background:var(--blue);color:#fff}
+.hero .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,4vw,56px);align-items:center;padding-block:clamp(36px,6vw,84px)}
+.hero p{font-size:clamp(18px,1.6vw,21px);line-height:1.5;margin:20px 0 28px}
+.hero img{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 18px 44px #10275c66}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+.go a{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:9px;font-weight:650;text-decoration:none;color:#fff;border:2px solid #fff}
+.go a:first-child{background:var(--mint);border-color:var(--mint);color:#10275c}
+.go a:hover{text-decoration:underline}
+
+section{padding-block:clamp(48px,7vw,92px)}
+section+section{border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px)}
+h2+p{margin-top:16px;font-size:18px;color:var(--soft)}
+dl{margin:36px 0 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:clamp(28px,5vw,72px)}
+dl div{padding-block:22px;border-top:1px solid var(--line)}
+dt{font-size:20px;font-weight:700;line-height:1.3}
+dd{margin:6px 0 0;color:var(--soft);max-width:60ch}
+dd code{color:var(--ink)}
+ol,ul{margin:0;padding-left:1.3em}
+li{margin-bottom:12px;max-width:64ch}
+li::marker{color:var(--link);font-weight:700}
+.flow{overflow-x:auto;margin:36px 0}
+.flow img{display:block;width:100%;min-width:680px;height:auto}
+.steps{columns:2;column-gap:clamp(28px,5vw,72px)}
+.steps li{break-inside:avoid}
+.step{margin-top:32px;grid-template-columns:minmax(0,5fr) minmax(0,8fr)}
+.two>div>h2+p{color:var(--ink);font-size:17px}
+.links{list-style:none;padding:0;margin-top:32px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(28px,5vw,72px)}
+.links li{margin:0;padding-block:18px;border-top:1px solid var(--line);max-width:none;color:var(--soft)}
+.links a{display:block;font-size:19px;font-weight:650}
+
+footer{background:#10275c;color:#dfe8ff}
+footer .in{padding-block:36px;display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between}
+footer p{margin:0}footer a{color:#fff}
+@media(max-width:860px){
+  .hero .in,.two,dl,.links{grid-template-columns:minmax(0,1fr)}
+  .step{row-gap:8px}
+  .steps{columns:1}
+}
+@media(max-width:560px){
+  pre{font-size:13px;padding:16px}
+  .cmd pre{padding:54px 16px 16px}
+  nav{gap:0 15px;font-size:15px}
+}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <a class="brand" href="./"><img src="logo.svg" width="34" height="34" alt="">Strands Box Operator</a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#how-it-works">How it works</a>
+    <a href="#quick-start">Quick start</a>
+    <a href="#links">Docs</a>
+    <a href="https://github.com/boxfleet/strands-box-operator">GitHub</a>
+  </nav>
+</div></header>
+
+<main>
+<div class="hero"><div class="in">
+  <div>
+    <h1>Strands Box Operator</h1>
+    <p>An open source Kubernetes operator that runs AI agents in a sandbox. You can change what an agent may do while it runs, without a restart.</p>
+    <div class="go">
+      <a href="#quick-start">Install it</a>
+      <a href="https://github.com/boxfleet/strands-box-operator">View on GitHub</a>
+    </div>
+  </div>
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="policy-change-still.webp">
+    <img src="policy-change-dark.gif" width="1200" height="628" alt="A running agent reaches two sites. You add a guard, and the agent's next request to example.com is blocked, with 0 restarts. You delete the guard, and the next request gets through again.">
+  </picture>
+</div></div>
+
+<section id="features"><div class="in">
+  <h2>What the operator adds to your cluster</h2>
+  <p>The operator runs each agent in a <a href="https://github.com/strands-agents/box">Strands Box</a> and gives it one policy file, joined from the agent's own policy and the guards of its namespace.</p>
+  <dl>
+    <div><dt>Any image as an agent</dt><dd>A <code>Box</code> runs one agent. Its image needs no Box inside.</dd></div>
+    <div><dt>A policy for each agent</dt><dd>A <code>BoxPolicy</code> says which sites the agent may reach, and what it may run, read and write through the shell of Box. The <code>filesystem</code> field of the <code>Box</code> says which paths its own programs can use.</dd></div>
+    <div><dt>Guards for whole namespaces</dt><dd>A guard is a policy with a <code>namespaceSelector</code>. It reaches every agent of those namespaces, except the ones that it leaves out, and can only forbid.</dd></div>
+    <div><dt>A report from the box itself</dt><dd>A <code>BoxReport</code> names the policies that the running box says it loaded, with their digests.</dd></div>
+    <div><dt>Equal agents behind one address</dt><dd>A <code>BoxSet</code> runs a number of copies of one agent, with one Service in front of them.</dd></div>
+    <div><dt>A web console</dt><dd>See each agent and change its policy with forms, using your own Kubernetes token.</dd></div>
+  </dl>
+</div></section>
+
+<section id="how-it-works"><div class="in">
+  <h2>How a new policy reaches a running agent</h2>
+  <p>On the <a href="https://github.com/boxfleet/strands-box-operator/blob/main/docs/architecture.md#validated-configuration">validated configuration</a>, a guard reached a running agent in less than two seconds.</p>
+  <div class="flow" tabindex="0" role="group" aria-label="Diagram"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="how-it-works-dark.svg">
+    <img src="how-it-works-light.svg" width="900" height="284" loading="lazy" alt="The operator joins the policies into one file for each agent, Strands Box loads it without a restart, and the operator reports what the box loaded.">
+  </picture></div>
+  <ol class="steps">
+    <li>Someone creates, changes or deletes a <code>BoxPolicy</code>.</li>
+    <li>The operator composes the policy file of each Box it reaches: the Box's own policy, then the guards of its namespace by name.</li>
+    <li>The launcher in the pod asks Box to reload the file. The agent does not restart.</li>
+    <li>When Box refuses the file, the earlier policy stays active and the Box says why in its status.</li>
+    <li>The operator reads what the box recorded and writes the <code>BoxReport</code>.</li>
+  </ol>
+</div></section>
+
+<section id="quick-start"><div class="in">
+  <h2>Quick start</h2>
+  <p>You need Kubernetes 1.33 or newer, with user namespaces for pods.</p>
+  <div class="two step">
+    <h3>Check your cluster first</h3>
+    <ul>
+      <li>The <code>ProcMountType</code> feature is on.</li>
+      <li>The namespaces of the agents have the Pod Security level <code>privileged</code>.</li>
+      <li>Agent images have glibc 2.34 or newer.</li>
+      <li>The nodes let a pod make a user namespace. Ubuntu 23.10 and newer, and kind, need one more step: see <a href="https://github.com/boxfleet/strands-box-operator#requirements">all requirements</a>.</li>
+    </ul>
+  </div>
+  <div class="two step">
+    <div>
+      <h3>Install the operator with Helm</h3>
+      <p>The chart and its images are public, for <code>linux/amd64</code> and <code>linux/arm64</code>.</p>
+    </div>
+    <div class="cmd"><pre><code>helm upgrade --install box-operator \
+  oci://ghcr.io/boxfleet/charts/box-operator \
+  --namespace box-operator-system --create-namespace</code></pre></div>
+  </div>
+  <div class="two step">
+    <div>
+      <h3>Start an agent</h3>
+      <p>The first agent is a small script that tries two sites every few seconds. Its own policy lets it reach any site.</p>
+    </div>
+    <div>
+      <div class="cmd"><pre><code>git clone https://github.com/boxfleet/strands-box-operator
+cd strands-box-operator
+kubectl apply -f config/samples/strands_v1alpha1_boxpolicy.yaml
+kubectl apply -f config/samples/strands_v1alpha1_box.yaml
+kubectl -n agents wait box agent-a --for=condition=Ready --timeout=5m
+kubectl -n agents logs agent-a-0 -c box -f</code></pre></div>
+      <pre><code>SITE example.com <span class="ok">REACHED</span>
+SITE pypi.org <span class="ok">REACHED</span></code></pre>
+    </div>
+  </div>
+  <div class="two step">
+    <div>
+      <h3>Apply a guard</h3>
+      <p>In another terminal, in the same folder, approve one site for every agent of the namespace. A few seconds later, the same pod loses access to the other one.</p>
+    </div>
+    <div>
+      <div class="cmd"><pre><code>kubectl apply -f config/samples/strands_v1alpha1_guard.yaml</code></pre></div>
+      <pre><code>SITE example.com <span class="no">BLOCKED</span>
+SITE pypi.org <span class="ok">REACHED</span></code></pre>
+    </div>
+  </div>
+  <div class="two step">
+    <div>
+      <h3>Read the report, then remove the guard</h3>
+      <p>The report names both policies. After you delete the guard, the agent reaches both sites again.</p>
+    </div>
+    <div class="cmd"><pre><code>kubectl get boxreport agents.agent-a -o yaml
+kubectl delete boxpolicy egress-guard</code></pre></div>
+  </div>
+</div></section>
+
+<section><div class="in two">
+  <div>
+    <h2>What is a Kubernetes operator?</h2>
+    <p>A Kubernetes operator is a program that runs in your cluster and manages an application through the Kubernetes API.</p>
+    <p>Strands Box Operator does this for AI agents. You write a <code>Box</code> and a <code>BoxPolicy</code> in YAML, and the operator creates the pod, starts the agent in its sandbox and keeps its policy up to date.</p>
+  </div>
+  <div>
+    <h2>What is Strands Box?</h2>
+    <p><a href="https://github.com/strands-agents/box">Strands Box</a> is an open source sandbox for AI agents. It checks each request of the agent against a policy.</p>
+    <p>Strands Box Operator is a separate project that runs Strands Box on Kubernetes. It is not part of Strands Box.</p>
+  </div>
+</div></section>
+
+<section id="links"><div class="in">
+  <h2>Read more</h2>
+  <ul class="links">
+    <li><a href="https://github.com/boxfleet/strands-box-operator">Source code on GitHub</a>The README, the issues and the examples</li>
+    <li><a href="https://artifacthub.io/packages/helm/box-operator/box-operator">Helm chart on Artifact Hub</a>Every published version of the chart</li>
+    <li><a href="https://github.com/boxfleet/strands-box-operator/blob/main/docs/architecture.md">Architecture</a>How the operator, the launcher and the console are designed</li>
+    <li><a href="https://github.com/boxfleet/strands-box-operator/blob/main/docs/settings.md">Settings</a>The flags of the operator, and how to send the records of each box to a dashboard</li>
+    <li><a href="https://dev.to/arielsepton/how-to-stop-your-ai-agent-from-leaking-your-keys-in-strands-box-l9i">How to stop your AI agent from leaking your keys in Strands Box</a>A blog post on the rules of Strands Box</li>
+    <li><a href="https://github.com/boxfleet/strands-box-operator/blob/main/CONTRIBUTING.md">Contributing</a>How to build, test and send a change</li>
+    <li><a href="https://github.com/boxfleet/fleet">Strands Fleet</a>Shows live what each agent calls and what its policy denies</li>
+    <li><a href="https://github.com/boxfleet/sensor">Box Sensor</a>Sees each TCP connection of a box in the kernel</li>
+  </ul>
+</div></section>
+</main>
+
+<footer><div class="in">
+  <p>Strands Box Operator is open source under <a href="https://github.com/boxfleet/strands-box-operator/blob/main/LICENSE">Apache-2.0</a>.</p>
+  <p>This project is not part of Strands Box.</p>
+</div></footer>
+
+<script>
+for (const box of document.querySelectorAll('.cmd')) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Copy';
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(box.querySelector('code').textContent);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Not copied';
+    }
+    setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+  };
+  box.append(button);
+}
+</script>
+</body>
+</html>

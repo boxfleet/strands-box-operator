@@ -68,6 +68,10 @@ var (
 		object: func() client.Object { return &boxv1alpha1.Box{} },
 		list:   func() client.ObjectList { return &boxv1alpha1.BoxList{} },
 	}
+	sets = resource{
+		object: func() client.Object { return &boxv1alpha1.BoxSet{} },
+		list:   func() client.ObjectList { return &boxv1alpha1.BoxSetList{} },
+	}
 	policies = resource{
 		object: func() client.Object { return &boxv1alpha2.BoxPolicy{} },
 		list:   func() client.ObjectList { return &boxv1alpha2.BoxPolicyList{} },
@@ -112,6 +116,14 @@ func Handler(open Factory, fleet *Fleet) http.Handler {
 	mux.HandleFunc("GET "+box+"/{name}/events", s.with(s.events))
 	mux.HandleFunc("GET "+box+"/{name}/policy", s.with(s.policyFile))
 	mux.HandleFunc("GET /api/v1/boxes", s.on(boxes, s.list))
+	const set = "/api/v1/namespaces/{namespace}/sets"
+	mux.HandleFunc("GET "+set, s.on(sets, s.list))
+	mux.HandleFunc("POST "+set, s.on(sets, s.create))
+	mux.HandleFunc("GET "+set+"/{name}", s.on(sets, s.get))
+	mux.HandleFunc("PUT "+set+"/{name}", s.on(sets, s.replace))
+	mux.HandleFunc("PATCH "+set+"/{name}", s.on(sets, s.patch))
+	mux.HandleFunc("DELETE "+set+"/{name}", s.on(sets, s.remove))
+	mux.HandleFunc("GET /api/v1/sets", s.on(sets, s.list))
 	mux.HandleFunc("GET /api/v1/policies", s.on(policies, s.list))
 	mux.HandleFunc("POST /api/v1/policies", s.on(policies, s.create))
 	mux.HandleFunc("GET /api/v1/policies/{name}", s.on(policies, s.get))

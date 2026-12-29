@@ -21,9 +21,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -47,9 +49,10 @@ const (
 	ConfigFile = "box.toml"
 	PolicyFile = "policy.dw"
 
-	RecordsFile  = BoxDir + "/private/telemetry/records.jsonl"
-	Launcher     = RuntimeDir + "/box-launcher"
-	LauncherPort = 8686
+	RecordsFile      = BoxDir + "/private/telemetry/records.jsonl"
+	Launcher         = RuntimeDir + "/box-launcher"
+	LauncherPort     = 8686
+	LauncherPortName = "records"
 )
 
 var trustedDirs = []string{RuntimeDir, ConfigDir, StateMount}
@@ -126,25 +129,20 @@ func CoreName(name string) string {
 }
 
 type config struct {
-	Name      string                    `toml:"name"`
-	BoxDir    string                    `toml:"box_dir"`
-	Policy    policyTable               `toml:"policy"`
-	Agent     agentTable                `toml:"agent"`
-	Telemetry map[string]telemetryTable `toml:"telemetry,omitempty"`
+	Name         string                    `toml:"name"`
+	BoxDir       string                    `toml:"box_dir"`
+	Experimental map[string]bool           `toml:"experimental-features,omitempty"`
+	Policy       policyTable               `toml:"policy"`
+	Agent        agentTable                `toml:"agent"`
+	Telemetry    map[string]telemetryTable `toml:"telemetry,omitempty"`
 }
 
 type telemetryTable struct {
 	Kind        string            `toml:"kind"`
 	Destination string            `toml:"destination"`
+	Include     []string          `toml:"include,omitempty"`
+	Accepts     []string          `toml:"accepts,omitempty"`
 	Headers     map[string]string `toml:"headers,omitempty"`
-}
-
-// Telemetry is where every Box of the operator also sends its records, as OTLP over HTTP. It is a
-// setting of the operator: a Box spec cannot name a target.
-type Telemetry struct {
-	Endpoint string
-	// Headers go with each request. A value can hold {box} and {namespace}.
-	Headers map[string]string
 }
 
 const (
@@ -162,6 +160,12 @@ type agentTable struct {
 	Workspace  string            `toml:"workspace"`
 	Env        map[string]string `toml:"env,omitempty"`
 	Filesystem *filesystemTable  `toml:"filesystem,omitempty"`
+	Ingress    []ingressTable    `toml:"ingress,omitempty"`
+}
+
+type ingressTable struct {
+	Listen       string `toml:"listen"`
+	WorkloadPort int32  `toml:"workload_port"`
 }
 
 type filesystemTable struct {
@@ -174,7 +178,7 @@ type filesystemTable struct {
 // Render returns the box.toml of a Box. The operator writes every table itself: the policy is always
 // enforced, and a spec has no way to add a telemetry target, a secret source or a backend. It also
 // refuses a grant that reaches the trusted directories of the pod.
-func Render(box *boxv1alpha1.Box, telemetry *Telemetry) (string, error) {
+func Render(box *boxv1alpha1.Box, telemetry TelemetryTargets) (string, error) {
 	spec := &box.Spec
 	if err := checkGrants(spec.Filesystem); err != nil {
 		return "", err
@@ -199,26 +203,24 @@ func Render(box *boxv1alpha1.Box, telemetry *Telemetry) (string, error) {
 		agent.Filesystem = &fs
 	}
 	file := config{
-		Name:   CoreName(box.Name),
-		BoxDir: BoxDir,
-		Policy: policyTable{Source: WorkDir + "/" + PolicyFile, Enforcement: "enforce"},
-		Agent:  agent,
+		Name:      CoreName(box.Name),
+		BoxDir:    BoxDir,
+		Policy:    policyTable{Source: WorkDir + "/" + PolicyFile, Enforcement: "enforce"},
+		Telemetry: telemetry.tables(box.Name, box.Namespace),
 	}
-	if telemetry != nil && telemetry.Endpoint != "" {
-		names := strings.NewReplacer("{box}", box.Name, "{namespace}", box.Namespace)
-		target := telemetryTable{Kind: "otlp", Destination: telemetry.Endpoint}
-		if len(telemetry.Headers) > 0 {
-			target.Headers = make(map[string]string, len(telemetry.Headers))
-			for name, value := range telemetry.Headers {
-				target.Headers[name] = names.Replace(value)
-			}
+	for _, port := range spec.Ports {
+		if port.Port == LauncherPort || port.Name == LauncherPortName {
+			return "", fmt.Errorf("ports: port %d and the name %q belong to the operator", LauncherPort, LauncherPortName)
 		}
-		// A declared target replaces the default file of Box, which the launcher serves to the operator.
-		file.Telemetry = map[string]telemetryTable{
-			telemetryTarget: target,
-			recordsTarget:   {Kind: "file", Destination: RecordsFile},
-		}
+		// The agent has its own network namespace on Linux, so it can listen on the port of the pod.
+		agent.Ingress = append(agent.Ingress, ingressTable{
+			Listen: net.JoinHostPort("0.0.0.0", strconv.Itoa(int(port.Port))), WorkloadPort: port.Port})
 	}
+	if len(agent.Ingress) > 0 {
+		// Box loads [[agent.ingress]] only with this switch.
+		file.Experimental = map[string]bool{"ingress": true}
+	}
+	file.Agent = agent
 	out, err := toml.Marshal(file)
 	return string(out), err
 }

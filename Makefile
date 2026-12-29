@@ -145,6 +145,7 @@ helm-chart: manifests kustomize ## Regenerate the Helm chart in dist/chart from 
 	kubebuilder edit --plugins=helm/v2-alpha --force
 	# The chart generator writes one Deployment only, so the gateway's comes from hack/chart.
 	cp hack/chart/gateway-deployment.yaml dist/chart/templates/extras/gateway-deployment.yaml
+	cp hack/chart/examples.yaml dist/chart/templates/extras/examples.yaml
 	# The generator also writes the chart test workflow, which would start for each tag and each branch.
 	perl -0pi -e 's/on:\n  push:\n  pull_request:/on:\n  push:\n    branches: [main]\n  pull_request:/' .github/workflows/test-chart.yml
 

@@ -69,8 +69,21 @@ type BoxPolicySpec struct {
 
 // BoxPolicyStatus says if the operator uses the policy.
 type BoxPolicyStatus struct {
+	// observedGeneration is the generation that the conditions and the counts are about.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// boxes is how many agents get the policy: the ones that name it, and the ones that it
+	// reaches as a guard.
+	// +optional
+	Boxes int32 `json:"boxes"`
+	// loaded is how many of them run a box that loaded this generation of the policy.
+	// +optional
+	Loaded int32 `json:"loaded"`
+	// notLoaded names the first agents that get the policy and did not load it, by namespace and
+	// name. It has at most 20.
+	// +optional
+	// +listType=atomic
+	NotLoaded []BoxReference `json:"notLoaded,omitempty"`
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -82,6 +95,8 @@ type BoxPolicyStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:storageversion
 // +kubebuilder:printcolumn:name="Accepted",type=string,JSONPath=`.status.conditions[?(@.type=="Accepted")].status`
+// +kubebuilder:printcolumn:name="Boxes",type=integer,JSONPath=`.status.boxes`
+// +kubebuilder:printcolumn:name="Loaded",type=integer,JSONPath=`.status.loaded`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // BoxPolicy is one policy that agents share.

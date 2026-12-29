@@ -6,7 +6,7 @@
 #   hack/demo.sh open     forward the console to http://localhost:$PORT
 #   hack/demo.sh delete   delete the cluster
 #
-# FLEET_DIR is a clone of Strands Fleet on its box-operator branch. Default: ../fleet.
+# FLEET_DIR is a clone of Strands Fleet. Default: ../fleet.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -32,7 +32,7 @@ for tool in docker kind kubectl helm; do
   command -v "$tool" >/dev/null || { echo "$tool is not installed" >&2; exit 1; }
 done
 [ -f "$FLEET_DIR/examples/box-operator/hub.yaml" ] || {
-  echo "No Strands Fleet clone on the box-operator branch at $FLEET_DIR. Set FLEET_DIR." >&2
+  echo "No Strands Fleet clone at $FLEET_DIR. Set FLEET_DIR." >&2
   exit 1
 }
 

@@ -133,3 +133,37 @@ func TestRenderGrantsReadWithWrite(t *testing.T) {
 		t.Errorf("read = %q", read)
 	}
 }
+
+func TestRenderPorts(t *testing.T) {
+	box := sampleBox()
+	if text, err := Render(box, nil); err != nil || strings.Contains(text, "ingress") {
+		t.Fatalf("a Box with no port has ingress: %v\n%s", err, text)
+	}
+	box.Spec.Ports = []boxv1alpha1.BoxPort{{Name: "http", Port: 8080}, {Name: "mcp", Port: 8000}}
+	text, err := Render(box, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := toml.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
+	}
+	if got["experimental-features"].(map[string]any)["ingress"] != true {
+		t.Errorf("experimental-features = %v", got["experimental-features"])
+	}
+	entries := got["agent"].(map[string]any)["ingress"].([]any)
+	if len(entries) != 2 {
+		t.Fatalf("ingress = %v", entries)
+	}
+	second := entries[1].(map[string]any)
+	if second["listen"] != "0.0.0.0:8000" || second["workload_port"] != int64(8000) {
+		t.Errorf("second entry = %v", second)
+	}
+
+	for _, taken := range []boxv1alpha1.BoxPort{{Name: "http", Port: LauncherPort}, {Name: LauncherPortName, Port: 8080}} {
+		box.Spec.Ports = []boxv1alpha1.BoxPort{taken}
+		if _, err := Render(box, nil); err == nil {
+			t.Errorf("port %v of the operator is accepted", taken)
+		}
+	}
+}

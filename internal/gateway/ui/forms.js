@@ -90,7 +90,7 @@ function summary(text) {
     }
     const note = (marks.match(/@description\("([^"]*)"\)/) || [])[1];
     if (marks.includes('@id("ui_block_')) hosts.forEach((host) => blocked.add(host));
-    else if (hosts.length && /\bunless\s*\{/.test(body)) hosts.forEach((host) => only.add(host));
+    else if (hosts.length && /\bunless\s*\{/.test(body) && !/\bwhen\s*\{/.test(body)) hosts.forEach((host) => only.add(host));
     else if (note) notes.add(note);
     else otherForbids += 1;
   }
@@ -238,6 +238,8 @@ function newBox() {
     : el("p", { class: "muted" }, "No policy exists yet. Create one on the Rules page.");
   const script = el("textarea", { rows: "7", spellcheck: "false", required: "" }, START_SCRIPT);
   const programs = el("textarea", { rows: "3", spellcheck: "false" }, "/usr/bin/sleep\n/usr/bin/coreutils\n");
+  const cpuRequest = el("input", { value: "100m" });
+  const memoryRequest = el("input", { value: "128Mi" });
   const memory = el("input", { value: "512Mi" });
   const keep = el("input", { type: "checkbox" });
   openForm("New agent", [
@@ -247,7 +249,9 @@ function newBox() {
     field("Policies", policy, "What the agent may do. Select one or more. Without a policy, the agent may do nothing."),
     field("Script", script, "The agent's program. It runs with /usr/bin/bash."),
     field("Programs the script can run", programs, "One full path on each line."),
-    field("Memory limit", memory),
+    field("CPU request", cpuRequest, "The CPU that the cluster keeps for the agent, such as 100m or 1."),
+    field("Memory request", memoryRequest, "The memory that the cluster keeps for the agent, such as 128Mi."),
+    field("Memory limit", memory, "The cluster stops an agent that uses more."),
     el("label", { class: "check" }, keep, el("span", {}, "Keep the agent's files when the pod restarts")),
   ], () => {
     const spec = {
@@ -258,7 +262,13 @@ function newBox() {
     if (chosen.length) spec.policyRef = { name: chosen[0] };
     if (chosen.length > 1) spec.policyRefs = chosen.slice(1).map((policyName) => ({ name: policyName }));
     if (!keep.checked) spec.state = { ephemeral: true };
-    if (memory.value.trim()) spec.resources = { limits: { memory: memory.value.trim() } };
+    const requests = {};
+    if (cpuRequest.value.trim()) requests.cpu = cpuRequest.value.trim();
+    if (memoryRequest.value.trim()) requests.memory = memoryRequest.value.trim();
+    const resources = {};
+    if (Object.keys(requests).length) resources.requests = requests;
+    if (memory.value.trim()) resources.limits = { memory: memory.value.trim() };
+    if (Object.keys(resources).length) spec.resources = resources;
     const target = namespace.value.trim();
     return api("POST", "/namespaces/" + encodeURIComponent(target) + "/boxes", JSON.stringify({
       apiVersion: API_VERSION, kind: "Box", metadata: { name: name.value.trim() }, spec,

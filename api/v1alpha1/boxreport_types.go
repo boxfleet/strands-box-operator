@@ -36,6 +36,10 @@ type LoadedPolicy struct {
 	// digest is the SHA-256 of that BoxPolicy's spec.policy.
 	// +required
 	Digest string `json:"digest"`
+	// generation is the metadata.generation of that BoxPolicy when the operator made the file.
+	// A box loaded the current spec of a policy when the two are equal.
+	// +optional
+	Generation int64 `json:"generation,omitempty"`
 }
 
 // BoxReportSpec is what the running box says it loaded. Only the operator writes it.

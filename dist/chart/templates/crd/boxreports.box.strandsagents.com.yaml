@@ -93,6 +93,12 @@ spec:
                     digest:
                       description: digest is the SHA-256 of that BoxPolicy's spec.policy.
                       type: string
+                    generation:
+                      description: |-
+                        generation is the metadata.generation of that BoxPolicy when the operator made the file.
+                        A box loaded the current spec of a policy when the two are equal.
+                      format: int64
+                      type: integer
                     name:
                       type: string
                   required:

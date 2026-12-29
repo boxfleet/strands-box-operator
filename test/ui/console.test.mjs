@@ -203,6 +203,23 @@ test("any site under a forbid of every site but a list is only that list", () =>
   assert.deepEqual(plain(page("countsOf")(items)), { anySite: false, sites: 1, anyCommand: false, forbidden: 1 });
 });
 
+test("an exception to a forbid of some requests does not forbid the other sites", () => {
+  const writes = `@id("writes")
+@description("Agents change GitHub only in our organization.")
+forbid (principal, action == Box::Action::"http:request", resource)
+when { (context.input.host == "github.com" || context.input.host == "api.github.com") && context.input.method != "GET" }
+unless { context.input.path like "/acme/*" };`;
+  const policy = page("policyText")({ other: writes, allowed: ["pypi.org", "github.com"], blocked: [] });
+  const { items, unread } = plain(page("effectiveRules")([{ name: "p", guard: false, text: policy }]));
+  assert.equal(unread, 0);
+  assert.deepEqual(items.filter((item) => item.stoppedBy), []);
+  const forbid = items.find((item) => item.effect === "forbid");
+  assert.equal(forbid.what, "Agents change GitHub only in our organization.");
+  assert.equal(forbid.note, "on github.com, api.github.com");
+  assert.equal(forbid.only, undefined);
+  assert.ok(!page("summary")(policy).includes("every site but"));
+});
+
 const agent = (status, spec) => ({ metadata: { namespace: "research", name: "atlas" }, spec: { policyRef: { name: "fleet" }, ...spec }, status });
 const loaded = { phase: "Running", conditions: [{ type: "PolicyLoaded", status: "True", reason: "Loaded" }] };
 const report = (spec) => ({

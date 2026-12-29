@@ -46,4 +46,13 @@ resources:
   kind: BoxTest
   path: github.com/strands-agents/box/operator/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: strandsagents.com
+  group: box
+  kind: BoxSet
+  path: github.com/strands-agents/box/operator/api/v1alpha1
+  version: v1alpha1
 version: "3"

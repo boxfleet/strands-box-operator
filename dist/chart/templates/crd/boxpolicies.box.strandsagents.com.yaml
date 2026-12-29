@@ -23,6 +23,12 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Accepted")].status
       name: Accepted
       type: string
+    - jsonPath: .status.boxes
+      name: Boxes
+      type: integer
+    - jsonPath: .status.loaded
+      name: Loaded
+      type: integer
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -126,6 +132,12 @@ spec:
           status:
             description: BoxPolicyStatus says if the operator uses the policy.
             properties:
+              boxes:
+                description: |-
+                  boxes is how many agents get the policy: the ones that name it, and the ones that it
+                  reaches as a guard.
+                format: int32
+                type: integer
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -185,7 +197,31 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              loaded:
+                description: loaded is how many of them run a box that loaded this
+                  generation of the policy.
+                format: int32
+                type: integer
+              notLoaded:
+                description: |-
+                  notLoaded names the first agents that get the policy and did not load it, by namespace and
+                  name. It has at most 20.
+                items:
+                  description: BoxReference names one Box.
+                  properties:
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - name
+                  - namespace
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               observedGeneration:
+                description: observedGeneration is the generation that the conditions
+                  and the counts are about.
                 format: int64
                 type: integer
             type: object
@@ -200,6 +236,12 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Accepted")].status
       name: Accepted
       type: string
+    - jsonPath: .status.boxes
+      name: Boxes
+      type: integer
+    - jsonPath: .status.loaded
+      name: Loaded
+      type: integer
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -320,6 +362,12 @@ spec:
           status:
             description: BoxPolicyStatus says if the operator uses the policy.
             properties:
+              boxes:
+                description: |-
+                  boxes is how many agents get the policy: the ones that name it, and the ones that it
+                  reaches as a guard.
+                format: int32
+                type: integer
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -379,7 +427,31 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              loaded:
+                description: loaded is how many of them run a box that loaded this
+                  generation of the policy.
+                format: int32
+                type: integer
+              notLoaded:
+                description: |-
+                  notLoaded names the first agents that get the policy and did not load it, by namespace and
+                  name. It has at most 20.
+                items:
+                  description: BoxReference names one Box.
+                  properties:
+                    name:
+                      type: string
+                    namespace:
+                      type: string
+                  required:
+                  - name
+                  - namespace
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               observedGeneration:
+                description: observedGeneration is the generation that the conditions
+                  and the counts are about.
                 format: int64
                 type: integer
             type: object

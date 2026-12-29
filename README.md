@@ -1,22 +1,61 @@
-# Box operator
+<div align="center">
+  <img src="docs/images/logo.svg" width="104" alt="">
+  <h1>Strands Box Operator</h1>
+  <p><strong>Run AI agents on Kubernetes in a sandbox, and change what they may do while they run.</strong></p>
+  <p>
+    <a href="https://github.com/boxfleet/strands-box-operator/releases"><img src="https://img.shields.io/github/v/release/boxfleet/strands-box-operator?label=release" alt="Latest release"></a>
+    <a href="https://github.com/boxfleet/strands-box-operator/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/boxfleet/strands-box-operator/test.yml?branch=main&label=tests" alt="Tests"></a>
+    <a href="https://github.com/boxfleet/strands-box-operator/actions/workflows/test-e2e.yml"><img src="https://img.shields.io/github/actions/workflow/status/boxfleet/strands-box-operator/test-e2e.yml?branch=main&label=e2e" alt="E2e"></a>
+    <a href="https://artifacthub.io/packages/helm/box-operator/box-operator"><img src="https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/box-operator" alt="Artifact Hub"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/boxfleet/strands-box-operator" alt="Apache-2.0 license"></a>
+  </p>
+  <p>
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#the-console">Console</a> ·
+    <a href="docs/architecture.md">Architecture</a> ·
+    <a href="config/samples">Examples</a> ·
+    <a href="CONTRIBUTING.md">Contributing</a>
+  </p>
+</div>
 
-A Kubernetes operator for [Strands Box](https://github.com/strands-agents/box). It runs agents in
-a Box, gives each agent one policy file, changes that file while the agent runs, and reports the
-policy that each running box loaded.
+The operator runs each agent in a [Strands Box](https://github.com/strands-agents/box) and gives it one policy
+file, joined from its own policies and the guards of its namespace. When you change a policy, the agent gets
+the new rules without a restart.
 
-- **`Box`** runs one agent from any image. The image holds no Box binary.
-- **`BoxPolicy`** is a cluster-wide policy. A Box names its own policy. A policy with a
-  `namespaceSelector` is a guard: it reaches every agent of the namespaces it selects and can only
-  forbid.
-- **`BoxReport`** is written by the operator for each running Box. It names the policies the box
-  says it loaded, with their digests.
-- **`BoxTest`** runs attack attempts in a copy of one Box, with fake sites and no way out, and
-  reports which attempts the policy stopped and by which rule.
-- **`box-gateway`** is a web console and an HTTP API to manage the first three.
+<p align="center"><img src="docs/policy-change.gif" width="820" alt="A running agent reaches two sites. You add a guard, and the agent's next request to example.com is blocked, with 0 restarts. You delete the guard, and the next request gets through again."></p>
 
-[docs/architecture.md](docs/architecture.md) is the source of truth for the design.
+## What you get
 
-## How a policy change works
+- **Any image as an agent.** A `Box` runs one agent. Its image needs no Box inside.
+- **A policy for each agent.** A `BoxPolicy` says which sites the agent may reach, and what it may run, read and
+  write through the shell of Box. The `filesystem` field of the `Box` says which paths its own programs can use.
+- **Guards for whole namespaces.** A guard is a policy with a `namespaceSelector`. It reaches every agent of
+  those namespaces, except the ones that it leaves out, and can only forbid.
+- **A report from the box itself.** A `BoxReport` names the policies that the running box says it loaded, with
+  their digests.
+- **Attack tests.** A `BoxTest` tries attacks in a copy of one agent, with fake sites and no way out, and says
+  which ones the policy stopped, and by which rule.
+- **Equal agents behind one address.** A `BoxSet` runs a number of copies of one agent, with one Service in
+  front of them.
+- **A web console.** See each agent and change its policy with forms, using your own Kubernetes token.
+
+## Quick start
+
+You need Kubernetes 1.33 or newer with user namespaces for pods. See [Requirements](#requirements).
+
+```sh
+helm upgrade --install box-operator oci://ghcr.io/boxfleet/charts/box-operator \
+  --namespace box-operator-system --create-namespace
+```
+
+Then [try it](#try-it): start an agent, apply a guard, and see the agent lose access to one site.
+
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img src="docs/images/how-it-works-light.svg" alt="The operator joins the policies into one file for each agent, Strands Box loads it without a restart, and the operator reports what the box loaded.">
+</picture>
 
 1. Someone creates, changes or deletes a `BoxPolicy`.
 2. The operator composes the policy file of each Box it reaches: the Box's own policy, then the
@@ -26,6 +65,8 @@ policy that each running box loaded.
 5. The operator reads what the box recorded and writes the `BoxReport`.
 
 On the validated configuration a guard reached a running agent in less than two seconds.
+
+[docs/architecture.md](docs/architecture.md) is the source of truth for the design.
 
 ## Requirements
 
@@ -39,23 +80,7 @@ On the validated configuration a guard reached a running agent in less than two 
   the acceptance test passes with `sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 - On a kind cluster, run `hack/kind-user-namespaces.sh <cluster>` after you create it. On a machine with
   DMI files, such as a cloud VM, kind puts file mounts over `/sys` that stop each pod in a user
-  namespace. The demo and the acceptance test run the script themselves.
-
-## Run the demo on your machine
-
-One command runs the operator, the console and [Strands Fleet](https://github.com/boxfleet/fleet) on
-a local kind cluster. You need Docker, kind, kubectl, helm and a clone of Strands Fleet on its
-`box-operator` branch.
-
-```sh
-FLEET_DIR=../fleet hack/demo.sh   # creates the kind cluster box-operator-demo, builds and installs
-hack/demo.sh open                 # in another terminal: the console at http://localhost:8080
-```
-
-The script prints a sign-in token. The first build of the runtime image compiles Box and takes
-several minutes. `hack/demo.sh token` prints a new token and `hack/demo.sh delete` deletes the
-cluster. The script keeps the cluster credentials in `bin/demo.kubeconfig` and does not read or change
-your kubectl config. To use kubectl on the demo cluster: `KUBECONFIG=bin/demo.kubeconfig kubectl ...`.
+  namespace. The [demo](docs/fleet.md#run-the-demo-on-your-machine) and the acceptance test run the script themselves.
 
 ## Install
 
@@ -79,64 +104,47 @@ kubectl apply --server-side -f install.yaml
 | `ghcr.io/boxfleet/strands-box-operator:<version>` | The operator and the gateway |
 | `ghcr.io/boxfleet/strands-box-runtime:<version>` | The launcher and the Box helpers that the operator copies into each agent pod |
 
-### Move from the group `strands.example.com`
+### Example agents
 
-Versions before 0.1.0 used the API group `strands.example.com`. The objects of that group do not
-move by themselves, and the chart keeps the old CRDs. Each agent gets a new pod.
+This needs a version newer than 0.1.5. To see the operator work on a new cluster, add `--set examples.enabled=true` to the Helm command.
+The chart then makes the namespace `box-examples` with five small agents. They need no model key:
+each agent tries two addresses every ten seconds and prints `REACHED` or `BLOCKED`.
 
-1. Export the objects: `kubectl get boxpolicies.strands.example.com -o yaml` and
-   `kubectl get boxes.strands.example.com -A -o yaml`.
-2. In the two files, replace `strands.example.com` with `box.strandsagents.com`, and remove
-   `status`, `metadata.uid`, `metadata.resourceVersion`, `metadata.finalizers` and
-   `metadata.ownerReferences`.
-3. Delete the old Boxes, then the old BoxPolicies, while the old operator still runs. It removes
-   their finalizers.
-4. Upgrade the Helm release to this version with your values.
-5. Delete the four old CRDs: `boxes`, `boxpolicies`, `boxreports` and `boxtests` of
-   `strands.example.com`.
-6. Apply the BoxPolicies, then the Boxes. A tool that reads the objects, such as Strands Fleet,
-   needs its version for the new group at the same time.
-
-### Build your own images
+| Agent | Policy | What you see |
+| --- | --- | --- |
+| `open` | `example-open` | It reaches each site |
+| `scoped` | `example-scoped` | It reaches `pypi.org` only |
+| `offline` | `example-offline` | It runs commands and reaches no site |
+| `model-caller` | `example-model` | It reaches the Anthropic API only, and sends no key |
+| `guarded` | `example-open` | Its own policy permits each site. The guard `example-guard` of the namespace stops the cloud metadata service |
 
 ```sh
-make docker-build docker-push IMG=<registry>/box-operator:<tag>
-make docker-build-runtime RUNTIME_IMG=<registry>/box-runtime:<tag>
-docker push <registry>/box-runtime:<tag>
-helm upgrade --install box-operator dist/chart \
-  --namespace box-operator-system --create-namespace \
-  --set manager.image.repository=<registry>/box-operator \
-  --set manager.image.tag=<tag> \
-  --set 'manager.env[0].name=BOX_RUNTIME_IMAGE' \
-  --set 'manager.env[0].value=<registry>/box-runtime@sha256:<digest>'
+kubectl -n box-examples get boxes
+kubectl -n box-examples logs scoped-0 -c box
 ```
 
-The chart in `dist/chart` holds placeholder image names. The release workflow writes the real
-names into the chart that it publishes.
+Helm makes the agents and their policies after the install, because their kinds do not exist before
+the CRDs do. Each `helm upgrade` makes them again, so a change that you make to an example does not
+stay. To remove the examples, set `examples.enabled=false` and delete their policies:
 
-### Publish a version
+```sh
+kubectl delete boxpolicy -l box.strandsagents.com/example=true
+```
 
-Push a tag `v<major>.<minor>.<patch>`. The workflow `.github/workflows/release.yml` builds the
-two images on an amd64 runner and on an arm64 runner, joins them under one tag, pushes the chart
-and creates the GitHub release with `install.yaml`.
+### More
 
-Operator settings, as `manager.args`:
-
-| Flag | Default | Meaning |
-| --- | --- | --- |
-| `--workload-mode` | `statefulset` | `sandbox` runs each Box in a `Sandbox` of Agent Sandbox |
-| `--apparmor-profile` | `Unconfined` | `Unconfined`, `RuntimeDefault` or `localhost/<name>` |
-| `--telemetry-endpoint` | none | An OTLP/HTTP address that every Box also sends its records to. Repeat it for more. Also `BOX_TELEMETRY_ENDPOINT` |
-| `--telemetry-header` | none | A `name=value` header for the address before it. Repeat it for more. A value can hold `{box}` and `{namespace}` |
-| `--telemetry-include` | all | Which of Box's records the address before it gets, such as `deny,permit` |
-| `--telemetry-accepts` | all | The OTLP payloads that the address before it takes, such as `logs`. This also holds for what the agent itself exports |
-
-With these settings a dashboard such as Strands Fleet shows the agents and their decisions.
-See [Telemetry target](docs/architecture.md#telemetry-target).
+- [Move from the group `strands.example.com`](docs/upgrade.md), for versions before 0.1.0.
+- [Settings](docs/settings.md) of the operator, and how to send the records of each box to a dashboard.
+- [Strands Fleet in the same console](docs/fleet.md), also as a demo on your machine.
+- [Build your own images and publish a version](docs/build-and-release.md).
 
 ## Try it
 
+The examples are in this repository:
+
 ```sh
+git clone https://github.com/boxfleet/strands-box-operator
+cd strands-box-operator
 kubectl apply -f config/samples/strands_v1alpha1_boxpolicy.yaml
 kubectl apply -f config/samples/strands_v1alpha1_box.yaml
 kubectl -n agents get box agent-a
@@ -191,11 +199,46 @@ boxtester run operator agent-a -n agents --attack toxic-flow --rule github_write
 which normal work it stops too. The exit code is 0 when the policy stops every attack, 1 when one
 works, and 2 when a result is not clear.
 
-The operator has the same attacks. A `BoxTest` can name them, with no `boxtester` command:
+The operator has the same attacks. In a version newer than 0.1.6, a `BoxTest` can name
+them, with no `boxtester` command:
 
 ```sh
 kubectl create -f config/samples/strands_v1alpha1_boxtest_attacks.yaml
 ```
+
+## Run equal agents behind one address
+
+This needs a version newer than 0.1.5. A `BoxSet` is to a `Box` what a Deployment is to a pod: you write the agent one time and set the
+number of copies.
+
+```sh
+kubectl apply -f config/samples/strands_v1alpha1_boxpolicy.yaml
+kubectl apply -f config/samples/strands_v1alpha1_boxset.yaml
+kubectl -n agents get boxset web
+kubectl -n agents get boxes
+```
+
+The operator makes the Boxes `web-0`, `web-1` and `web-2`. Each one is a normal Box: it has its own
+report, the guards of the namespace reach it, and it shows in the console.
+
+The template of the sample has a port, so the operator also makes the Service `web`. From another
+pod of the cluster:
+
+```sh
+curl http://web.agents:8080/
+```
+
+- **One caller stays with one agent.** An agent keeps a conversation in memory, so the Service
+  sends each caller address to the same agent.
+- **Scale** with `kubectl -n agents scale boxset web --replicas=5`. The operator removes the
+  agents with the highest index first.
+- **A changed template** reaches one agent at a time. The operator changes the next agent only
+  when each changed agent is ready.
+- **No policy rule covers a caller.** Box relays each connection to the agent. Use a
+  `NetworkPolicy` to decide who can reach the port.
+
+A single `Box` takes the same `ports` field. The operator opens the port on its pod and makes no
+Service for it.
 
 ## The console
 
@@ -226,63 +269,17 @@ In the console you can, with forms and clicks:
 
 YAML stays for the fields that the forms do not show.
 
-### Strands Fleet in the same console
+## Related projects
 
-The gateway can serve a [Strands Fleet](docs/architecture.md#strands-fleet-behind-the-gateway) hub
-under `/fleet/`, so one address and one sign-in give the live view and the management pages. Set
-the gateway arguments in the chart:
-
-```yaml
-gateway:
-  args:
-    - --fleet-url=http://fleet-hub.fleet.svc:4319
-    - --fleet-policy=fleet
-```
-
-A person reads Fleet when the cluster lets their token `get` the `BoxPolicy` of `--fleet-policy`,
-and changes the policy from Fleet when it lets them `patch` it.
-
-## Develop
-
-```sh
-make test        # unit tests and controller tests against a local API server
-make test-e2e    # builds both images, creates a Kind cluster and runs the acceptance test
-make helm-chart  # regenerates dist/chart after a change under config/ (needs kubebuilder)
-make lint
-node --test test/ui/console.test.mjs   # tests of the console scripts, with Node and no packages
-```
-
-`make test-e2e` writes the cluster credentials to `bin/e2e.kubeconfig` and names its own context
-on every command. It does not read or change your kubectl context.
-
-The project follows the [Kubebuilder](https://book.kubebuilder.io/) layout:
-
-| Path | Content |
+| Project | What it does |
 | --- | --- |
-| `api/v1alpha1` | The `Box`, `BoxPolicy`, `BoxReport` and `BoxTest` types |
-| `internal/controller` | The three reconcilers, the readiness check and the report collector |
-| `internal/boxconfig` | Composes the policy file and renders `box.toml` |
-| `internal/records` | Reads the control records of a box |
-| `internal/gateway`, `cmd/gateway` | The console and its API |
-| `internal/boxlet`, `cmd/boxlet` | The in-pod helper: install, passwd, and the commands of a test pod |
-| `internal/boxtest` | A test pod: the attempts, the fake sites, the evidence and the result rules |
-| `internal/attacks` | The attacks of boxtester, and the rule for their result |
-| `launcher` | The Rust launcher: starts Box through its library and reloads its policy |
-| `Dockerfile.runtime` | The runtime image: the launcher and the Box helpers from one pinned Box commit |
-| `dist/chart` | The Helm chart |
-| `test/e2e` | The acceptance test |
-| `test/ui` | The tests of the console scripts |
-
-GitHub runs these on each push and pull request:
-
-| Workflow | What it checks |
-| --- | --- |
-| Tests, Lint | Unit and controller tests, the linter |
-| E2E Tests | The acceptance test in both workload modes, with an attack test |
-| Test Chart | The chart installs on a cluster |
-| Checks | Generated files are up to date, the console scripts, known vulnerabilities in the Go code, secrets in the history |
-| Release | A dry run of the release: both images on amd64 and arm64, an image scan, the chart package |
+| **Strands Box Operator** (this one) | Runs each agent in a Strands Box on Kubernetes and changes its policy while it runs. |
+| [Strands Fleet](https://github.com/boxfleet/fleet) | Shows live what each agent calls and what its policy denies. |
+| [Box Sensor](https://github.com/boxfleet/sensor) | Sees each TCP connection of a box in the kernel, also one that goes around Box. |
+| [boxtester](https://github.com/boxtester-dev/boxtester) | Tests your sandbox settings on your machine and in CI. |
 
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+This project is not part of Strands Box.

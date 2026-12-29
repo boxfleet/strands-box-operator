@@ -21,9 +21,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -47,9 +49,10 @@ const (
 	ConfigFile = "box.toml"
 	PolicyFile = "policy.dw"
 
-	RecordsFile  = BoxDir + "/private/telemetry/records.jsonl"
-	Launcher     = RuntimeDir + "/box-launcher"
-	LauncherPort = 8686
+	RecordsFile      = BoxDir + "/private/telemetry/records.jsonl"
+	Launcher         = RuntimeDir + "/box-launcher"
+	LauncherPort     = 8686
+	LauncherPortName = "records"
 )
 
 var trustedDirs = []string{RuntimeDir, ConfigDir, StateMount}
@@ -126,11 +129,12 @@ func CoreName(name string) string {
 }
 
 type config struct {
-	Name      string                    `toml:"name"`
-	BoxDir    string                    `toml:"box_dir"`
-	Policy    policyTable               `toml:"policy"`
-	Agent     agentTable                `toml:"agent"`
-	Telemetry map[string]telemetryTable `toml:"telemetry,omitempty"`
+	Name         string                    `toml:"name"`
+	BoxDir       string                    `toml:"box_dir"`
+	Experimental map[string]bool           `toml:"experimental-features,omitempty"`
+	Policy       policyTable               `toml:"policy"`
+	Agent        agentTable                `toml:"agent"`
+	Telemetry    map[string]telemetryTable `toml:"telemetry,omitempty"`
 }
 
 type telemetryTable struct {
@@ -156,6 +160,12 @@ type agentTable struct {
 	Workspace  string            `toml:"workspace"`
 	Env        map[string]string `toml:"env,omitempty"`
 	Filesystem *filesystemTable  `toml:"filesystem,omitempty"`
+	Ingress    []ingressTable    `toml:"ingress,omitempty"`
+}
+
+type ingressTable struct {
+	Listen       string `toml:"listen"`
+	WorkloadPort int32  `toml:"workload_port"`
 }
 
 type filesystemTable struct {
@@ -196,9 +206,21 @@ func Render(box *boxv1alpha1.Box, telemetry TelemetryTargets) (string, error) {
 		Name:      CoreName(box.Name),
 		BoxDir:    BoxDir,
 		Policy:    policyTable{Source: WorkDir + "/" + PolicyFile, Enforcement: "enforce"},
-		Agent:     agent,
 		Telemetry: telemetry.tables(box.Name, box.Namespace),
 	}
+	for _, port := range spec.Ports {
+		if port.Port == LauncherPort || port.Name == LauncherPortName {
+			return "", fmt.Errorf("ports: port %d and the name %q belong to the operator", LauncherPort, LauncherPortName)
+		}
+		// The agent has its own network namespace on Linux, so it can listen on the port of the pod.
+		agent.Ingress = append(agent.Ingress, ingressTable{
+			Listen: net.JoinHostPort("0.0.0.0", strconv.Itoa(int(port.Port))), WorkloadPort: port.Port})
+	}
+	if len(agent.Ingress) > 0 {
+		// Box loads [[agent.ingress]] only with this switch.
+		file.Experimental = map[string]bool{"ingress": true}
+	}
+	file.Agent = agent
 	out, err := toml.Marshal(file)
 	return string(out), err
 }

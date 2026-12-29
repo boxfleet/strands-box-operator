@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -29,6 +30,11 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
 	boxv1alpha2 "github.com/strands-agents/box/operator/api/v1alpha2"
@@ -51,6 +57,10 @@ const (
 	ManagedByValue = "box-operator"
 
 	BoxLabel = "box.strandsagents.com/box"
+	// BoxSetLabel names the BoxSet of a Box. The pod of the Box carries it for the Service of the set.
+	BoxSetLabel = "box.strandsagents.com/set"
+	// templateHashAnnotation names the template of the BoxSet that a Box was written from.
+	templateHashAnnotation = "box.strandsagents.com/template-hash"
 
 	// PolicyDigestAnnotation is set on the running pod after each policy change. The kubelet then
 	// syncs the mounted policy file at once and does not wait for its next period.
@@ -389,4 +399,55 @@ func names(refs []boxv1alpha2.BoxReference, box *boxv1alpha1.Box) bool {
 // ReportName is the name of the BoxReport of a Box.
 func ReportName(namespace, name string) string {
 	return namespace + "." + name
+}
+
+// maxNotLoaded keeps the status of a policy small in a cluster with many agents.
+const maxNotLoaded = 20
+
+type agentKey struct{ namespace, name string }
+
+// rollout says how far a policy reached the agents that get it.
+type rollout struct {
+	gets, loaded int32
+	// notLoaded has the first agents that get the policy and did not load it.
+	notLoaded []agentKey
+}
+
+// getsPolicy leaves out an agent that goes away or is suspended: it runs no box that can load a
+// policy, so it would count as not loaded for ever.
+func getsPolicy(agent metav1.Object, suspended, reached bool) bool {
+	return reached && !suspended && agent.GetDeletionTimestamp() == nil
+}
+
+func rolloutOf(gets []agentKey, loaded map[agentKey]bool) rollout {
+	slices.SortFunc(gets, func(a, b agentKey) int {
+		return cmp.Or(strings.Compare(a.namespace, b.namespace), strings.Compare(a.name, b.name))
+	})
+	count := rollout{gets: int32(len(gets))}
+	for _, agent := range gets {
+		switch {
+		case loaded[agent]:
+			count.loaded++
+		case len(count.notLoaded) < maxNotLoaded:
+			count.notLoaded = append(count.notLoaded, agent)
+		}
+	}
+	return count
+}
+
+// policiesNamed returns a request for each policy, which is a cluster object.
+func policiesNamed(names []string) []reconcile.Request {
+	requests := make([]reconcile.Request, 0, len(names))
+	for _, name := range names {
+		requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
+	}
+	return requests
+}
+
+// loadedPoliciesChanged passes a report only when its parts changed. The operator writes each
+// report again every ReportInterval with a new time and nothing else.
+func loadedPoliciesChanged(partsOf func(client.Object) any) predicate.Predicate {
+	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+		return !apiequality.Semantic.DeepEqual(partsOf(e.ObjectOld), partsOf(e.ObjectNew))
+	}}
 }

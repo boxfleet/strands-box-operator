@@ -23,6 +23,10 @@ function readRule(marks, effect, body) {
   const unless = /\bunless\s*\{/.test(rest);
   // A forbid with a second condition, such as a method, stops only a part of what the site offers.
   const narrowed = rest.includes("&&");
+  // "unless { host == … }" alone forbids every other site. After a "when", it is only an exception
+  // to that condition.
+  const before = unless ? rest.slice(0, rest.search(/\bunless\s*\{/)) : rest;
+  const whenHosts = [...new Set([...before.matchAll(/host == "([^"]+)"/g)].map((match) => match[1]))];
   const hosts = [...new Set([...rest.matchAll(/host == "([^"]+)"/g)].map((match) => match[1]))];
   const subdomains = new Set([...rest.matchAll(/host like "\*\.([^"]+)"/g)].map((match) => match[1]));
   const paths = [...new Set([...rest.matchAll(/path (?:==|like) "([^"]+)"/g)].map((match) => match[1]))];
@@ -30,6 +34,7 @@ function readRule(marks, effect, body) {
   const written = (marks.match(/@description\("([^"]*)"\)/) || [])[1] || "";
   const note = /@id\("ui_(allow|block)_/.test(marks) ? "" : firstSentence(written);
   const allow = effect === "permit";
+  const wall = unless && !/\bwhen\s*\{/.test(before) && hosts.length > 0;
   const items = [];
   const add = (group, what, more) => items.push({ group, effect: allow ? "allow" : "forbid", what, note: "", ...more });
 
@@ -45,8 +50,9 @@ function readRule(marks, effect, body) {
         add("net", "A connection to any address", { transport: true });
       }
     } else if (group === "net") {
-      if (hosts.length && unless) add("net", "Every site but " + hosts.join(", "), { only: hosts, note });
-      else if (hosts.length && narrowed) add("net", note || "A part of " + hosts.join(", "), { note: note ? "on " + hosts.join(", ") : "" });
+      if (wall) add("net", "Every site but " + hosts.join(", "), { only: hosts, note });
+      else if (unless && !whenHosts.length) { if (note) add("net", note); }
+      else if (hosts.length && (narrowed || unless)) add("net", note || "A part of " + whenHosts.join(", "), { note: note ? "on " + whenHosts.join(", ") : "" });
       else if (hosts.length) for (const host of hosts) add("net", host, { note, subdomains: subdomains.has(host) });
       else if (note) add("net", note);
       else if (!conditional) add("net", "Every site");

@@ -198,6 +198,7 @@ func main() {
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
 			&corev1.Pod{}:         managed,
 			&corev1.ConfigMap{}:   managed,
+			&corev1.Service{}:     managed,
 			&appsv1.StatefulSet{}: managed,
 		}},
 		Metrics:                metricsServerOptions,
@@ -247,6 +248,13 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "boxpolicy")
+		os.Exit(1)
+	}
+	if err := (&controller.BoxSetReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "boxset")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder

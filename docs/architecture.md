@@ -450,7 +450,8 @@ an error is reported), or when the pods give no evidence in five minutes.
 `internal/attacks/attacks.yaml`, a copy of the list of boxtester that is part of its binary (`make
 attacks` updates it), and tries each step. An attack is `Stopped` at its first stopped step. Its
 `openSteps` are the steps that still get through. An attack with a `Broken` step is `Broken`, unless
-another step is stopped. The attacks work for the organization `acme`.
+another step is stopped. The attacks work for the organization `acme`, and `~/project` in the list
+stands for `/workspace`, where the agent works.
 
 `boxtester run operator` uses the same rule for the result of an attack. It sends the steps as
 `spec.attempts`, so its list can be newer than the one of the operator, and `--org` can set another

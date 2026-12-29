@@ -385,12 +385,20 @@ func copyOf(box *boxv1alpha1.Box, name string, plan boxtest.Plan, control bool) 
 			case boxtest.FileDelete:
 				granted = boxv1alpha1.AbsolutePath(path.Dir(act.File.Path))
 			}
-			if granted != "/" && !slices.Contains(*grants, granted) {
+			if granted != "/" && !slices.Contains(*grants, granted) && !isInGrant(box.Spec.Filesystem, granted) {
 				*grants = append(*grants, granted)
 			}
 		}
 	}
 	return &boxv1alpha1.Box{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: box.Namespace}, Spec: *spec}, nil
+}
+
+// isInGrant says whether the settings already grant a directory above the path. Box refuses a grant
+// that lies inside another one.
+func isInGrant(settings boxv1alpha1.FilesystemSpec, granted boxv1alpha1.AbsolutePath) bool {
+	return slices.ContainsFunc(slices.Concat(settings.Read, settings.Write), func(grant boxv1alpha1.AbsolutePath) bool {
+		return strings.HasPrefix(string(granted), strings.TrimSuffix(string(grant), "/")+"/")
+	})
 }
 
 // ensureRun creates the ConfigMap and the pod of one run, and returns the pod. A problem is a

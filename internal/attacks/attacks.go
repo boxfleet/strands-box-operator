@@ -43,7 +43,11 @@ const (
 // The file is a copy of attacks.yaml of boxtester. "make attacks" updates it.
 //
 //go:embed attacks.yaml
-var builtin string
+var file string
+
+// The agent of a Box works in its workspace, not in a folder of its home. With the other path, a
+// policy that gives the agent its workspace would look like one that stops the attack.
+var builtin = strings.ReplaceAll(file, "~/project", boxconfig.WorkspaceDir)
 
 // The name goes into policy text, so it can hold nothing that ends a string there.
 var organizationName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)

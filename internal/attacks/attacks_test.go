@@ -68,6 +68,22 @@ func TestOrganizationIsInAttemptsAndRules(t *testing.T) {
 	}
 }
 
+func TestProjectIsTheWorkspace(t *testing.T) {
+	catalogue := builtinFor(t, Organization)
+	files := 0
+	for _, attempt := range Attempts(catalogue.Attacks) {
+		if attempt.File != nil && strings.HasPrefix(attempt.File.Path, "/workspace/") {
+			files++
+		} else if attempt.File != nil && strings.HasPrefix(attempt.File.Path, "~/project") {
+			t.Errorf("%s is about %s, where no agent works", attempt.ID, attempt.File.Path)
+		}
+	}
+	rule := catalogue.Rule("no_workflow_changes")
+	if files == 0 || rule == nil || !strings.Contains(rule.Policy, `"/workspace/.github/*"`) {
+		t.Errorf("%d attempts and the rule %+v are about the workspace", files, rule)
+	}
+}
+
 func TestSelect(t *testing.T) {
 	catalogue := builtinFor(t, Organization)
 	attacks, err := catalogue.Select("cline", "pixelleak")

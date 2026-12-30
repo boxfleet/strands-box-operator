@@ -66,7 +66,7 @@ func Passwd(source, out string, uid, gid int, home string) error {
 	if !found {
 		content += fmt.Sprintf("box:x:%d:%d:Box:%s:/sbin/nologin\n", uid, gid, home)
 	}
-	return os.WriteFile(out, []byte(content), 0o444)
+	return replaceFile(out, strings.NewReader(content), 0o444)
 }
 
 func copyFile(from, to string, mode os.FileMode) error {
@@ -75,11 +75,20 @@ func copyFile(from, to string, mode os.FileMode) error {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	return replaceFile(to, in, mode)
+}
+
+// replaceFile writes content to a new file at path. After a restart of the node, the init containers
+// run again over their own read-only files, and those files cannot be opened for writing.
+func replaceFile(path string, content io.Reader, mode os.FileMode) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	if _, err := io.Copy(out, content); err != nil {
 		_ = out.Close()
 		return err
 	}

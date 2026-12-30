@@ -42,7 +42,6 @@ func TestPasswd(t *testing.T) {
 	if err := os.WriteFile(source, []byte(existing), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(out)
 	if err := Passwd(source, out, 991, 991, "/home/box"); err != nil {
 		t.Fatal(err)
 	}
@@ -50,11 +49,28 @@ func TestPasswd(t *testing.T) {
 		t.Errorf("an image that has the user changed: %q", got)
 	}
 
-	_ = os.Remove(out)
 	if err := Passwd(filepath.Join(dir, "absent"), out, 991, 991, "/home/box"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(out); string(got) != "box:x:991:991:Box:/home/box:/sbin/nologin\n" {
 		t.Errorf("an image with no passwd file got %q", got)
+	}
+}
+
+func TestCopyFileReplacesItsOwnReadOnlyCopy(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "box-launcher")
+	installed := filepath.Join(dir, "installed")
+
+	for _, build := range []string{"a long first build", "second build"} {
+		if err := os.WriteFile(source, []byte(build), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := copyFile(source, installed, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(installed); string(got) != build {
+			t.Errorf("got %q, want %q", got, build)
+		}
 	}
 }

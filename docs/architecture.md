@@ -60,10 +60,27 @@ spec:
     read: [/usr/lib/agent]
     exec: [/usr/bin/curl]
   ports: [{name: http, port: 8080}]  # optional, at most five: ports on which the agent serves callers
+  toolServers:                       # optional: the agent's MCP servers
+    - name: pay                      # the server's name in the policy: context.input.server
+      stdio:
+        command: [/srv/pay/pay-server]
+        filesystem: {read: [/srv/pay]}
+    - name: github
+      http: {destinations: [api.githubcopilot.com]}
   state: {ephemeral: true}           # the box's own state: a volume claim by default
   workspace: {size: 5Gi}             # optional claim; an emptyDir when absent
   suspend: false
 ```
+
+`toolServers` tells Box which programs and addresses are MCP servers. The operator writes each
+entry as an `[mcp.<name>]` table of `box.toml`, and Box then checks each tool call against the
+policy by the tool's name and arguments. A `stdio` server is a program of the agent's image: Box
+starts it in a sandbox of its own when the agent runs the file name of the program with the same
+arguments, and only when the policy permits that `shell:spawn`. Its `filesystem` lists what the
+program reads and writes beside its own file. An `http` server runs outside the pod, and the agent
+reaches it through the egress gateway. An entry has no credential field. The operator refuses a
+program or a grant in a trusted Box directory, and a Box without the field gets the same `box.toml`
+as before.
 
 `status` holds the phase, the workload reference, the digest of the wanted policy file, the digest
 the box loaded, and three conditions:

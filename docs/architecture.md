@@ -357,7 +357,7 @@ off or point it elsewhere.
 | --- | --- |
 | `--telemetry-endpoint` | The address. Repeat it for more. Without it, a Box writes its records file only |
 | `--telemetry-header` | A `name=value` header sent with each request. A value can hold `{box}` and `{namespace}` |
-| `--telemetry-include` | Which of Box's records the address gets, from `deny`, `permit`, `trace`, `logs` and `metrics`. Without it, all of them. A list with commas, once for each address |
+| `--telemetry-include` | Which of Box's records the address gets, from `deny`, `permit`, `trace`, `logs`, `metrics` and `mcp_tool_calls`. Without it, all of them but `mcp_tool_calls`. A list with commas, once for each address |
 | `--telemetry-accepts` | The OTLP payloads that the address takes, from `traces`, `logs` and `metrics`. Without it, all of them. A list with commas, once for each address |
 
 The last three belong to the address before them, so the order of the flags matters with more than
@@ -383,6 +383,23 @@ Box sends the log records and metrics that the agent itself exports to every add
 `--telemetry-include` does not name them. They can hold prompts and answers. Only `--telemetry-accepts`
 leaves them out, with the whole payload: the collector above gets the agent's log records, and not its
 metrics.
+
+`mcp_tool_calls` is each MCP tool call of the agent: the server, the tool, the arguments, the
+output and how the call ended, also for a call that a policy refused. The values are in clear text,
+so they can hold a password, a token or a customer's data. An address gets them only when its
+`--telemetry-include` names the word, and the records file of a Box never does. Name it only for an
+address whose readers may see all of it, and use `https` when the path to it leaves the cluster. A
+tool call record is a log record, so the operator does not start when the same address has a
+`--telemetry-accepts` without `logs`. This example sends the refusals and the tool calls to a
+collector that takes logs:
+
+```yaml
+manager:
+  args:
+    - --telemetry-endpoint=http://collector.audit.svc:4318
+    - --telemetry-include=deny,mcp_tool_calls
+    - --telemetry-accepts=logs
+```
 
 With an address, `box.toml` also gets `[telemetry.records]` with the kind `file`. Box replaces its
 default records file when a target is declared, so the operator declares that file again: the

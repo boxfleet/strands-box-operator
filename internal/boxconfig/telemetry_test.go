@@ -88,8 +88,7 @@ func TestTelemetryFlagsRefuse(t *testing.T) {
 		"--telemetry-header=x-fleet-box":                       "is not name=value",
 		"--telemetry-header==a":                                "is not name=value",
 		"--telemetry-include=":                                 `"" is not one of`,
-		"--telemetry-include=deny,permits":                     `"permits" is not one of deny,permit,trace,logs,metrics`,
-		"--telemetry-include=mcp_tool_calls":                   `"mcp_tool_calls" is not one of`,
+		"--telemetry-include=deny,permits":                     `"permits" is not one of deny,permit,trace,logs,metrics,mcp_tool_calls`,
 		"--telemetry-include=deny,permit,deny":                 `"deny" comes twice`,
 		"--telemetry-accepts=trace":                            `"trace" is not one of traces,logs,metrics`,
 		"--telemetry-include=deny --telemetry-include=permit":  "already set",
@@ -102,6 +101,65 @@ func TestTelemetryFlagsRefuse(t *testing.T) {
 }
 
 // A Box restarts when its file changes, so the text for one target must stay as it is.
+func TestTelemetryToolCallsNeedAnAddressThatTakesLogs(t *testing.T) {
+	const (
+		include = "--telemetry-include=deny," + ToolCalls
+		traces  = "--telemetry-accepts=traces"
+		other   = "--telemetry-endpoint=http://other:4318"
+	)
+	for arg, refused := range map[string]bool{
+		include:                               false,
+		include + " --telemetry-accepts=logs": false,
+		"--telemetry-accepts=traces,logs " + include:                      false,
+		"--telemetry-include=deny " + traces:                              false,
+		include + " " + traces:                                            true,
+		traces + ",metrics " + include:                                    true,
+		traces + " " + other + " " + include:                              true,
+		other + " " + traces + " " + other + " " + include:                false,
+		other + " " + include + " " + other + " " + traces:                false,
+		other + " " + traces + " " + other + " " + include + " " + traces: true,
+	} {
+		targets, err := parseTelemetry("http://dashboard:4318", strings.Fields(arg)...)
+		if err != nil {
+			t.Fatalf("%s: %v", arg, err)
+		}
+		err = targets.Validate()
+		if refused != (err != nil) {
+			t.Errorf("%s: Validate() = %v, want refused = %t", arg, err, refused)
+		}
+		if err != nil && !strings.Contains(err.Error(), "leaves out logs") {
+			t.Errorf("%s: error = %v", arg, err)
+		}
+	}
+}
+
+func TestRenderSendsToolCallsOnlyToTheAddressThatNamesThem(t *testing.T) {
+	const want = `
+[telemetry.operator-2]
+kind = 'otlp'
+destination = 'http://collector.audit:4318'
+include = ['mcp_tool_calls']
+accepts = ['logs']
+
+[telemetry.records]
+kind = 'file'
+destination = '` + RecordsFile + `'
+`
+	text, err := Render(sampleBox(), TelemetryTargets{
+		{Endpoint: "http://dashboard.example:4318"},
+		{Endpoint: "http://collector.audit:4318", Include: []string{ToolCalls}, Accepts: []string{acceptsLogs}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(text, want) {
+		t.Errorf("the rendered file does not end with:\n%s\nbut is:\n%s", want, text)
+	}
+	if count := strings.Count(text, ToolCalls); count != 1 {
+		t.Errorf("%d targets name %s, want 1:\n%s", count, ToolCalls, text)
+	}
+}
+
 func TestRenderSendsRecordsToEveryTarget(t *testing.T) {
 	const (
 		one = `

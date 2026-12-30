@@ -39,10 +39,15 @@ type Telemetry struct {
 // TelemetryTargets are the addresses of the operator, in the order of their flags.
 type TelemetryTargets []Telemetry
 
-// The words that Box knows, without "mcp_tool_calls": it sends the content of each tool call.
+// ToolCalls is the include word for the arguments and the output of each MCP tool call, in clear
+// text. Box sends them only to a target that names the word.
+const ToolCalls = "mcp_tool_calls"
+
+const acceptsLogs = "logs"
+
 var (
-	includeWords = []string{"deny", "permit", "trace", "logs", "metrics"}
-	acceptsWords = []string{"traces", "logs", "metrics"}
+	includeWords = []string{"deny", "permit", "trace", "logs", "metrics", ToolCalls}
+	acceptsWords = []string{"traces", acceptsLogs, "metrics"}
 )
 
 var errSetTwice = errors.New("it is already set for this --telemetry-endpoint")
@@ -77,7 +82,8 @@ func (t *TelemetryTargets) BindFlags(fs *flag.FlagSet, endpoint string) {
 		return nil
 	})
 	fs.Func("telemetry-include", "The records of Box that the --telemetry-endpoint before it gets, from "+
-		strings.Join(includeWords, ",")+". Defaults to all of them.", func(list string) (err error) {
+		strings.Join(includeWords, ",")+". Defaults to all of them but "+ToolCalls+
+		", which is each tool call's arguments and output in clear text.", func(list string) (err error) {
 		if last().Include != nil {
 			return errSetTwice
 		}
@@ -92,6 +98,23 @@ func (t *TelemetryTargets) BindFlags(fs *flag.FlagSet, endpoint string) {
 		last().Accepts, err = words(list, acceptsWords)
 		return err
 	})
+}
+
+// GetsToolCalls reports whether the address gets the tool call records.
+func (t Telemetry) GetsToolCalls() bool {
+	return slices.Contains(t.Include, ToolCalls)
+}
+
+// Validate refuses what Box refuses for the settings of one address together. It runs after all the
+// flags are read, because their order is free: one bad address would stop every Box from starting.
+func (t TelemetryTargets) Validate() error {
+	for _, target := range t {
+		if target.GetsToolCalls() && target.Accepts != nil && !slices.Contains(target.Accepts, acceptsLogs) {
+			return fmt.Errorf("--telemetry-endpoint=%s names %s, but tool call records are logs and its "+
+				"--telemetry-accepts leaves out %s", target.Endpoint, ToolCalls, acceptsLogs)
+		}
+	}
+	return nil
 }
 
 // words reads a comma-separated list. Box does not start on an unknown word or on a word that comes

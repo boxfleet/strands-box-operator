@@ -145,6 +145,11 @@ type mcpTable struct {
 	Filesystem   *mcpFilesystemTable `toml:"filesystem,omitempty"`
 }
 
+const (
+	mcpStdio = "stdio"
+	mcpHTTP  = "http"
+)
+
 type mcpFilesystemTable struct {
 	Read  []string `toml:"read,omitempty"`
 	Write []string `toml:"write,omitempty"`
@@ -261,7 +266,7 @@ func toolServers(servers []boxv1alpha1.ToolServer) (map[string]mcpTable, error) 
 			if len(server.HTTP.Destinations) == 0 {
 				return nil, fmt.Errorf("%s: http.destinations is empty", field)
 			}
-			tables[server.Name] = mcpTable{Type: "http", Destinations: server.HTTP.Destinations}
+			tables[server.Name] = mcpTable{Type: mcpHTTP, Destinations: server.HTTP.Destinations}
 		default:
 			return nil, fmt.Errorf("%s: set stdio or http, not both", field)
 		}
@@ -285,7 +290,7 @@ func stdioTable(stdio *boxv1alpha1.StdioToolServer) (mcpTable, error) {
 			}
 		}
 	}
-	table := mcpTable{Type: "stdio", Command: stdio.Command}
+	table := mcpTable{Type: mcpStdio, Command: stdio.Command}
 	if len(stdio.Filesystem.Read)+len(stdio.Filesystem.Write) > 0 {
 		table.Filesystem = &mcpFilesystemTable{Read: paths(stdio.Filesystem.Read), Write: paths(stdio.Filesystem.Write)}
 	}

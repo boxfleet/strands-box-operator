@@ -193,12 +193,12 @@ func TestRenderToolServers(t *testing.T) {
 		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
 	}
 	pay := got.MCP["pay"]
-	if pay.Type != "stdio" || strings.Join(pay.Command, " ") != "/srv/pay/pay-server --stdio" ||
+	if pay.Type != mcpStdio || strings.Join(pay.Command, " ") != "/srv/pay/pay-server --stdio" ||
 		strings.Join(pay.Filesystem["read"], " ") != "/srv/pay" || len(pay.Filesystem["write"]) != 0 {
 		t.Errorf("mcp.pay = %+v", pay)
 	}
 	github := got.MCP["github"]
-	if github.Type != "http" || strings.Join(github.Destinations, " ") != "api.githubcopilot.com" ||
+	if github.Type != mcpHTTP || strings.Join(github.Destinations, " ") != "api.githubcopilot.com" ||
 		github.Command != nil || github.Filesystem != nil {
 		t.Errorf("mcp.github = %+v", github)
 	}

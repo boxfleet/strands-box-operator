@@ -167,3 +167,72 @@ func TestRenderPorts(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderToolServers(t *testing.T) {
+	box := sampleBox()
+	box.Spec.ToolServers = []boxv1alpha1.ToolServer{
+		{Name: "pay", Stdio: &boxv1alpha1.StdioToolServer{
+			Command:    []string{"/srv/pay/pay-server", "--stdio"},
+			Filesystem: boxv1alpha1.ToolServerFilesystem{Read: []boxv1alpha1.AbsolutePath{"/srv/pay"}},
+		}},
+		{Name: "github", HTTP: &boxv1alpha1.HTTPToolServer{Destinations: []string{"api.githubcopilot.com"}}},
+	}
+	text, err := Render(box, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		MCP map[string]struct {
+			Type         string
+			Command      []string
+			Destinations []string
+			Filesystem   map[string][]string
+		}
+	}
+	if err := toml.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
+	}
+	pay := got.MCP["pay"]
+	if pay.Type != mcpStdio || strings.Join(pay.Command, " ") != "/srv/pay/pay-server --stdio" ||
+		strings.Join(pay.Filesystem["read"], " ") != "/srv/pay" || len(pay.Filesystem["write"]) != 0 {
+		t.Errorf("mcp.pay = %+v", pay)
+	}
+	github := got.MCP["github"]
+	if github.Type != mcpHTTP || strings.Join(github.Destinations, " ") != "api.githubcopilot.com" ||
+		github.Command != nil || github.Filesystem != nil {
+		t.Errorf("mcp.github = %+v", github)
+	}
+}
+
+func TestRenderWithoutToolServersHasNoMCPTable(t *testing.T) {
+	text, err := Render(sampleBox(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text, "mcp") {
+		t.Errorf("the rendered file names mcp:\n%s", text)
+	}
+}
+
+func TestRenderRefusesToolServer(t *testing.T) {
+	stdio := func(command string, read ...boxv1alpha1.AbsolutePath) *boxv1alpha1.StdioToolServer {
+		return &boxv1alpha1.StdioToolServer{
+			Command: []string{command}, Filesystem: boxv1alpha1.ToolServerFilesystem{Read: read}}
+	}
+	http := &boxv1alpha1.HTTPToolServer{Destinations: []string{"mcp.example.com"}}
+	cases := map[string][]boxv1alpha1.ToolServer{
+		"a program of Box":         {{Name: "a", Stdio: stdio("/opt/box/box-launcher")}},
+		"a relative program":       {{Name: "a", Stdio: stdio("pay-server")}},
+		"a grant on trusted state": {{Name: "a", Stdio: stdio("/srv/pay/pay-server", "/var/lib/box/state")}},
+		"both kinds":               {{Name: "a", Stdio: stdio("/srv/pay/pay-server"), HTTP: http}},
+		"no kind":                  {{Name: "a"}},
+		"one name twice":           {{Name: "a", HTTP: http}, {Name: "a", HTTP: http}},
+	}
+	for name, servers := range cases {
+		box := sampleBox()
+		box.Spec.ToolServers = servers
+		if _, err := Render(box, nil); err == nil {
+			t.Errorf("Render accepted %s", name)
+		}
+	}
+}

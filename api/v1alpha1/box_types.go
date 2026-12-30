@@ -130,6 +130,53 @@ type BoxPort struct {
 	Port int32 `json:"port"`
 }
 
+// ToolServerFilesystem lists what a tool server's own program can reach beside its program file.
+type ToolServerFilesystem struct {
+	// read lists files and directories the server can read.
+	// +optional
+	Read []AbsolutePath `json:"read,omitempty"`
+	// write lists files and directories the server can write. It gives no read access.
+	// +optional
+	Write []AbsolutePath `json:"write,omitempty"`
+}
+
+// StdioToolServer is a program of the agent's image. Box starts it in a sandbox of its own when
+// the agent runs the program's file name with the same arguments.
+type StdioToolServer struct {
+	// command is the program and its arguments. The program is an absolute path in the image,
+	// outside every write grant of the agent.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:XValidation:rule="self[0].startsWith('/')",message="the program must be an absolute path"
+	// +required
+	Command []string `json:"command"`
+	// +optional
+	Filesystem ToolServerFilesystem `json:"filesystem,omitzero"`
+}
+
+// HTTPToolServer is a server outside the pod. The agent reaches it through the egress gateway of Box.
+type HTTPToolServer struct {
+	// destinations lists the server's addresses: a host, host:port, or a host with a path prefix.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:MinLength=1
+	// +required
+	Destinations []string `json:"destinations"`
+}
+
+// ToolServer declares one MCP server of the agent. Box then knows each tool call to it, and a
+// BoxPolicy can permit or forbid a tool by name and by its arguments.
+// +kubebuilder:validation:XValidation:rule="has(self.stdio) != has(self.http)",message="set stdio or http, not both"
+type ToolServer struct {
+	// name is the server's name in the policy: context.input.server.
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9._-]+$`
+	// +kubebuilder:validation:MaxLength=63
+	// +required
+	Name string `json:"name"`
+	// +optional
+	Stdio *StdioToolServer `json:"stdio,omitempty"`
+	// +optional
+	HTTP *HTTPToolServer `json:"http,omitempty"`
+}
+
 // BoxSpec is one agent.
 type BoxSpec struct {
 	// image holds the agent. It needs no Box binary: the operator adds Box to the pod.
@@ -174,6 +221,14 @@ type BoxSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self.all(a, self.exists_one(b, b.name == a.name))",message="each port needs its own name"
 	// +optional
 	Ports []BoxPort `json:"ports,omitempty"`
+
+	// toolServers declares the agent's MCP servers. Without it, Box sees a tool call only as the
+	// process or the connection behind it.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	// +optional
+	ToolServers []ToolServer `json:"toolServers,omitempty"`
 
 	// state stores the box's own data. The agent cannot reach it.
 	// +optional

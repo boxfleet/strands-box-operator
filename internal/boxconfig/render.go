@@ -135,6 +135,24 @@ type config struct {
 	Policy       policyTable               `toml:"policy"`
 	Agent        agentTable                `toml:"agent"`
 	Telemetry    map[string]telemetryTable `toml:"telemetry,omitempty"`
+	MCP          map[string]mcpTable       `toml:"mcp,omitempty"`
+}
+
+type mcpTable struct {
+	Type         string              `toml:"type"`
+	Command      []string            `toml:"command,omitempty"`
+	Destinations []string            `toml:"destinations,omitempty"`
+	Filesystem   *mcpFilesystemTable `toml:"filesystem,omitempty"`
+}
+
+const (
+	mcpStdio = "stdio"
+	mcpHTTP  = "http"
+)
+
+type mcpFilesystemTable struct {
+	Read  []string `toml:"read,omitempty"`
+	Write []string `toml:"write,omitempty"`
 }
 
 type telemetryTable struct {
@@ -221,8 +239,62 @@ func Render(box *boxv1alpha1.Box, telemetry TelemetryTargets) (string, error) {
 		file.Experimental = map[string]bool{"ingress": true}
 	}
 	file.Agent = agent
+	mcp, err := toolServers(spec.ToolServers)
+	if err != nil {
+		return "", err
+	}
+	file.MCP = mcp
 	out, err := toml.Marshal(file)
 	return string(out), err
+}
+
+func toolServers(servers []boxv1alpha1.ToolServer) (map[string]mcpTable, error) {
+	tables := map[string]mcpTable{}
+	for _, server := range servers {
+		field := fmt.Sprintf("toolServers[%s]", server.Name)
+		if _, twice := tables[server.Name]; twice {
+			return nil, fmt.Errorf("%s: the name is used twice", field)
+		}
+		switch {
+		case server.Stdio != nil && server.HTTP == nil:
+			table, err := stdioTable(server.Stdio)
+			if err != nil {
+				return nil, fmt.Errorf("%s: stdio.%w", field, err)
+			}
+			tables[server.Name] = table
+		case server.HTTP != nil && server.Stdio == nil:
+			if len(server.HTTP.Destinations) == 0 {
+				return nil, fmt.Errorf("%s: http.destinations is empty", field)
+			}
+			tables[server.Name] = mcpTable{Type: mcpHTTP, Destinations: server.HTTP.Destinations}
+		default:
+			return nil, fmt.Errorf("%s: set stdio or http, not both", field)
+		}
+	}
+	return tables, nil
+}
+
+func stdioTable(stdio *boxv1alpha1.StdioToolServer) (mcpTable, error) {
+	if len(stdio.Command) == 0 {
+		return mcpTable{}, fmt.Errorf("command is empty")
+	}
+	// A program in a trusted directory is a part of Box itself, such as the launcher.
+	if err := checkGrant(stdio.Command[0]); err != nil {
+		return mcpTable{}, fmt.Errorf("command: %w", err)
+	}
+	grants := map[string][]boxv1alpha1.AbsolutePath{"read": stdio.Filesystem.Read, "write": stdio.Filesystem.Write}
+	for list, granted := range grants {
+		for _, p := range granted {
+			if err := checkGrant(string(p)); err != nil {
+				return mcpTable{}, fmt.Errorf("filesystem.%s: %w", list, err)
+			}
+		}
+	}
+	table := mcpTable{Type: mcpStdio, Command: stdio.Command}
+	if len(stdio.Filesystem.Read)+len(stdio.Filesystem.Write) > 0 {
+		table.Filesystem = &mcpFilesystemTable{Read: paths(stdio.Filesystem.Read), Write: paths(stdio.Filesystem.Write)}
+	}
+	return table, nil
 }
 
 func paths(list []boxv1alpha1.AbsolutePath) []string {

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -100,18 +101,38 @@ func (t *TelemetryTargets) BindFlags(fs *flag.FlagSet, endpoint string) {
 	})
 }
 
-// GetsToolCalls reports whether the address gets the tool call records.
-func (t Telemetry) GetsToolCalls() bool {
+func (t Telemetry) namesToolCalls() bool {
 	return slices.Contains(t.Include, ToolCalls)
+}
+
+// address is the endpoint for a log line or an error: without a user name and a password.
+func (t Telemetry) address() string {
+	parsed, err := url.Parse(t.Endpoint)
+	if err != nil {
+		return "an address that is not a URL"
+	}
+	parsed.User = nil
+	return parsed.String()
+}
+
+// ToolCallAddresses are the addresses that get the tool call records, for the log of the operator.
+func (t TelemetryTargets) ToolCallAddresses() []string {
+	var out []string
+	for _, target := range t {
+		if target.Endpoint != "" && target.namesToolCalls() {
+			out = append(out, target.address())
+		}
+	}
+	return out
 }
 
 // Validate refuses what Box refuses for the settings of one address together. It runs after all the
 // flags are read, because their order is free: one bad address would stop every Box from starting.
 func (t TelemetryTargets) Validate() error {
 	for _, target := range t {
-		if target.GetsToolCalls() && target.Accepts != nil && !slices.Contains(target.Accepts, acceptsLogs) {
+		if target.namesToolCalls() && target.Accepts != nil && !slices.Contains(target.Accepts, acceptsLogs) {
 			return fmt.Errorf("--telemetry-endpoint=%s names %s, but tool call records are logs and its "+
-				"--telemetry-accepts leaves out %s", target.Endpoint, ToolCalls, acceptsLogs)
+				"--telemetry-accepts leaves out %s", target.address(), ToolCalls, acceptsLogs)
 		}
 	}
 	return nil

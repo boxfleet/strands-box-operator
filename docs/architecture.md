@@ -384,9 +384,13 @@ Box sends the log records and metrics that the agent itself exports to every add
 leaves them out, with the whole payload: the collector above gets the agent's log records, and not its
 metrics.
 
-`mcp_tool_calls` is each MCP tool call of the agent: the server, the tool, the arguments, the
-output and how the call ended, also for a call that a policy refused. The values are in clear text,
-so they can hold a password, a token or a customer's data. An address gets them only when its
+`mcp_tool_calls` is each MCP tool call of the agent: the server, the tool and the arguments when
+the call is decided, also for a call that a policy refused, and how the call ended. Box sends the
+output only when the reply has `structuredContent`, so a reply of plain text has none, and a refused
+call has no record of its end. It does not send all of a large call: it cuts each value at 4 KiB and
+ends it with `… (truncated)`, and it keeps at most 64 fields, then counts the others in
+`arguments_omitted` or `output_omitted`. The values are in clear text, so they can hold a password, a
+token or a customer's data. An address gets them only when its
 `--telemetry-include` names the word, and the records file of a Box never does. Name it only for an
 address whose readers may see all of it, and use `https` when the path to it leaves the cluster. A
 tool call record is a log record, so the operator does not start when the same address has a

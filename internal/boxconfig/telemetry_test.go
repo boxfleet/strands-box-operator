@@ -100,7 +100,6 @@ func TestTelemetryFlagsRefuse(t *testing.T) {
 	}
 }
 
-// A Box restarts when its file changes, so the text for one target must stay as it is.
 func TestTelemetryToolCallsNeedAnAddressThatTakesLogs(t *testing.T) {
 	const (
 		include = "--telemetry-include=deny," + ToolCalls
@@ -160,6 +159,32 @@ destination = '` + RecordsFile + `'
 	}
 }
 
+func TestToolCallAddressesLeaveOutCredentialsAndEmptyAddresses(t *testing.T) {
+	const include = "--telemetry-include=" + ToolCalls
+	for arg, want := range map[string][]string{
+		include:                                  nil,
+		"--telemetry-endpoint=http://plain:4318": nil,
+		"--telemetry-endpoint=https://user:secret@audit:4318/v1?team=a " + include: {"https://audit:4318/v1?team=a"},
+	} {
+		targets, err := parseTelemetry("", strings.Fields(arg)...)
+		if err != nil {
+			t.Fatalf("%s: %v", arg, err)
+		}
+		if got := targets.ToolCallAddresses(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: addresses = %q, want %q", arg, got, want)
+		}
+	}
+
+	targets, err := parseTelemetry("", "--telemetry-endpoint=http://user:secret@a:4318", include, "--telemetry-accepts=traces")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := targets.Validate(); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("Validate() = %v, want an error without the password", err)
+	}
+}
+
+// A Box restarts when its file changes, so the text for one target must stay as it is.
 func TestRenderSendsRecordsToEveryTarget(t *testing.T) {
 	const (
 		one = `

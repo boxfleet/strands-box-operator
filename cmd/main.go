@@ -111,11 +111,9 @@ func main() {
 		setupLog.Error(err, "The telemetry flags do not go together")
 		os.Exit(1)
 	}
-	for _, target := range telemetry {
-		if target.GetsToolCalls() {
-			setupLog.Info("Every Box sends the arguments and the output of its tool calls, in clear text",
-				"endpoint", target.Endpoint)
-		}
+	for _, address := range telemetry.ToolCallAddresses() {
+		setupLog.Info("Every Box sends the arguments and the output of its tool calls, in clear text",
+			"endpoint", address)
 	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -39,10 +40,15 @@ type Telemetry struct {
 // TelemetryTargets are the addresses of the operator, in the order of their flags.
 type TelemetryTargets []Telemetry
 
-// The words that Box knows, without "mcp_tool_calls": it sends the content of each tool call.
+// ToolCalls is the include word for the arguments and the output of each MCP tool call, in clear
+// text. Box sends them only to a target that names the word.
+const ToolCalls = "mcp_tool_calls"
+
+const acceptsLogs = "logs"
+
 var (
-	includeWords = []string{"deny", "permit", "trace", "logs", "metrics"}
-	acceptsWords = []string{"traces", "logs", "metrics"}
+	includeWords = []string{"deny", "permit", "trace", "logs", "metrics", ToolCalls}
+	acceptsWords = []string{"traces", acceptsLogs, "metrics"}
 )
 
 var errSetTwice = errors.New("it is already set for this --telemetry-endpoint")
@@ -77,7 +83,8 @@ func (t *TelemetryTargets) BindFlags(fs *flag.FlagSet, endpoint string) {
 		return nil
 	})
 	fs.Func("telemetry-include", "The records of Box that the --telemetry-endpoint before it gets, from "+
-		strings.Join(includeWords, ",")+". Defaults to all of them.", func(list string) (err error) {
+		strings.Join(includeWords, ",")+". Defaults to all of them but "+ToolCalls+
+		", which is each tool call's arguments and output in clear text.", func(list string) (err error) {
 		if last().Include != nil {
 			return errSetTwice
 		}
@@ -92,6 +99,43 @@ func (t *TelemetryTargets) BindFlags(fs *flag.FlagSet, endpoint string) {
 		last().Accepts, err = words(list, acceptsWords)
 		return err
 	})
+}
+
+func (t Telemetry) namesToolCalls() bool {
+	return slices.Contains(t.Include, ToolCalls)
+}
+
+// address is the endpoint for a log line or an error: without a user name and a password.
+func (t Telemetry) address() string {
+	parsed, err := url.Parse(t.Endpoint)
+	if err != nil {
+		return "an address that is not a URL"
+	}
+	parsed.User = nil
+	return parsed.String()
+}
+
+// ToolCallAddresses are the addresses that get the tool call records, for the log of the operator.
+func (t TelemetryTargets) ToolCallAddresses() []string {
+	var out []string
+	for _, target := range t {
+		if target.Endpoint != "" && target.namesToolCalls() {
+			out = append(out, target.address())
+		}
+	}
+	return out
+}
+
+// Validate refuses what Box refuses for the settings of one address together. It runs after all the
+// flags are read, because their order is free: one bad address would stop every Box from starting.
+func (t TelemetryTargets) Validate() error {
+	for _, target := range t {
+		if target.namesToolCalls() && target.Accepts != nil && !slices.Contains(target.Accepts, acceptsLogs) {
+			return fmt.Errorf("--telemetry-endpoint=%s names %s, but tool call records are logs and its "+
+				"--telemetry-accepts leaves out %s", target.address(), ToolCalls, acceptsLogs)
+		}
+	}
+	return nil
 }
 
 // words reads a comma-separated list. Box does not start on an unknown word or on a word that comes

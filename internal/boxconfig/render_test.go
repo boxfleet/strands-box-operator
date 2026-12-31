@@ -236,3 +236,88 @@ func TestRenderRefusesToolServer(t *testing.T) {
 		}
 	}
 }
+
+const (
+	storeHost      = "s3.eu-west-1.amazonaws.com/sessions"
+	storeAccount   = "session-store"
+	identityFolder = "/var/run/secrets"
+)
+
+func TestRenderSignsAWSRequestsWithThePodIdentity(t *testing.T) {
+	box := sampleBox()
+	box.Spec.ServiceAccountName = storeAccount
+	box.Spec.AWSDestinations = []string{storeHost}
+	text, err := Render(box, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Egress map[string]struct {
+			Destinations []string
+			Secret       struct{ Ref string }
+		}
+		Agent struct{ Env map[string]string }
+	}
+	if err := toml.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("the rendered file is not TOML: %v\n%s", err, text)
+	}
+	route, found := got.Egress["aws"]
+	if !found || len(got.Egress) != 1 {
+		t.Fatalf("egress = %v", got.Egress)
+	}
+	if len(route.Destinations) != 1 || route.Destinations[0] != storeHost || route.Secret.Ref != "aws://" {
+		t.Errorf("route = %+v", route)
+	}
+	for name := range got.Agent.Env {
+		if strings.HasPrefix(name, "AWS_") {
+			t.Errorf("the agent gets the variable %s from the operator", name)
+		}
+	}
+}
+
+func TestRenderWithoutAWSDestinationsHasNoEgressTable(t *testing.T) {
+	box := sampleBox()
+	box.Spec.ServiceAccountName = storeAccount
+	text, err := Render(box, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text, "[egress") {
+		t.Errorf("a Box with no AWS destination has a credential route:\n%s", text)
+	}
+}
+
+func TestRenderRefusesAWSDestinations(t *testing.T) {
+	cases := map[string]func(*boxv1alpha1.BoxSpec){
+		"no service account": func(spec *boxv1alpha1.BoxSpec) { spec.ServiceAccountName = "" },
+		"a read grant on the token": func(spec *boxv1alpha1.BoxSpec) {
+			spec.Filesystem.Read = []boxv1alpha1.AbsolutePath{identityFolder + "/eks.amazonaws.com"}
+		},
+		"a read grant above the token": func(spec *boxv1alpha1.BoxSpec) {
+			spec.Filesystem.Read = []boxv1alpha1.AbsolutePath{"/run"}
+		},
+		"a tool server grant on the token": func(spec *boxv1alpha1.BoxSpec) {
+			spec.ToolServers = []boxv1alpha1.ToolServer{{Name: "files", Stdio: &boxv1alpha1.StdioToolServer{
+				Command:    []string{"/usr/bin/files"},
+				Filesystem: boxv1alpha1.ToolServerFilesystem{Read: []boxv1alpha1.AbsolutePath{identityFolder}},
+			}}}
+		},
+	}
+	for name, change := range cases {
+		box := sampleBox()
+		box.Spec.ServiceAccountName = storeAccount
+		box.Spec.AWSDestinations = []string{storeHost}
+		change(&box.Spec)
+		if _, err := Render(box, nil); err == nil {
+			t.Errorf("%s: Render accepted the Box", name)
+		}
+	}
+}
+
+func TestRenderKeepsAGrantNearTheTokenWithoutAWSDestinations(t *testing.T) {
+	box := sampleBox()
+	box.Spec.Filesystem.Read = []boxv1alpha1.AbsolutePath{"/run"}
+	if _, err := Render(box, nil); err != nil {
+		t.Errorf("a Box with no AWS destination lost a grant that it had: %v", err)
+	}
+}

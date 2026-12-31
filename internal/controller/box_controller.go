@@ -496,6 +496,11 @@ func (r *BoxReconciler) buildWorkload(box *boxv1alpha1.Box, configHash string) w
 		Volumes: volumes,
 	}
 	sandboxPodSecurity(&pod)
+	pod.ServiceAccountName = spec.ServiceAccountName
+	if len(spec.AWSDestinations) > 0 {
+		// Without it, a pod with no identity of its own signs as the node.
+		pod.Containers[0].Env = append(pod.Containers[0].Env, corev1.EnvVar{Name: "AWS_EC2_METADATA_DISABLED", Value: "true"})
+	}
 
 	return workload{
 		labels: labels,

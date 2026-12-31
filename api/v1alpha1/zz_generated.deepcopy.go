@@ -519,6 +519,11 @@ func (in *BoxSpec) DeepCopyInto(out *BoxSpec) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.AWSDestinations != nil {
+		in, out := &in.AWSDestinations, &out.AWSDestinations
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	in.State.DeepCopyInto(&out.State)
 	if in.Workspace != nil {
 		in, out := &in.Workspace, &out.Workspace

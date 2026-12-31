@@ -242,6 +242,8 @@ function newBox() {
   const memoryRequest = el("input", { value: "128Mi" });
   const memory = el("input", { value: "512Mi" });
   const keep = el("input", { type: "checkbox" });
+  const account = el("input", { placeholder: "session-store", pattern: NAME_PATTERN, maxlength: "253" });
+  const awsHosts = el("textarea", { rows: "2", spellcheck: "false", placeholder: "s3.eu-west-1.amazonaws.com/my-bucket" });
   const replicasHint = el("small", { class: "hint" });
   const port = el("input", { type: "number", min: "1", max: "65535", placeholder: "8080" });
   const portField = field("Port (optional)", port, "With a port, the replicas get one address, and a caller stays with the same replica.");
@@ -270,6 +272,8 @@ function newBox() {
     field("Memory request", memoryRequest, "The memory that the cluster keeps for the agent, such as 128Mi."),
     field("Memory limit", memory, "The cluster stops an agent that uses more."),
     el("label", { class: "check" }, keep, el("span", {}, "Keep the agent's files when the pod restarts")),
+    field("Service account (optional)", account, "For an agent that uses AWS, such as replicas that share one S3 bucket. Box signs with the AWS role of this service account, and the agent never gets the keys."),
+    field("AWS hosts that Box signs for (optional)", awsHosts, "One on each line, as service.region.amazonaws.com with an optional path. A policy must also permit each host."),
   ], () => {
     const spec = {
       image: image.value.trim(),
@@ -279,6 +283,11 @@ function newBox() {
     if (chosen.length) spec.policyRef = { name: chosen[0] };
     if (chosen.length > 1) spec.policyRefs = chosen.slice(1).map((policyName) => ({ name: policyName }));
     if (!keep.checked) spec.state = { ephemeral: true };
+    if (lines(awsHosts.value).length && !account.value.trim()) {
+      throw new Error("AWS hosts need a service account: without it, Box has no AWS identity to sign with.");
+    }
+    if (account.value.trim()) spec.serviceAccountName = account.value.trim();
+    if (lines(awsHosts.value).length) spec.awsDestinations = lines(awsHosts.value);
     const requests = {};
     if (cpuRequest.value.trim()) requests.cpu = cpuRequest.value.trim();
     if (memoryRequest.value.trim()) requests.memory = memoryRequest.value.trim();

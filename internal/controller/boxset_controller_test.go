@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -278,5 +279,32 @@ func TestSetLabelOnThePod(t *testing.T) {
 	box.OwnerReferences = []metav1.OwnerReference{{Kind: "BoxSet", Name: setName, Controller: new(true)}}
 	if got := reconciler.buildWorkload(box, "hash").template.Labels[BoxSetLabel]; got != setName {
 		t.Errorf("set label = %q", got)
+	}
+}
+
+func TestPodOfABoxWithAWSDestinations(t *testing.T) {
+	reconciler := &BoxReconciler{RuntimeImage: testRuntimeImage, AppArmor: &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}}
+	box := &boxv1alpha1.Box{
+		ObjectMeta: metav1.ObjectMeta{Namespace: setNamespace, Name: firstMember},
+		Spec:       boxv1alpha1.BoxSpec{Image: agentImage, Command: []string{agentCommand}},
+	}
+	nodeIdentityOff := func(pod corev1.PodSpec) bool {
+		return slices.ContainsFunc(pod.Containers[0].Env, func(variable corev1.EnvVar) bool {
+			return variable.Name == "AWS_EC2_METADATA_DISABLED" && variable.Value == "true"
+		})
+	}
+	plain := reconciler.buildWorkload(box, "hash").template.Spec
+	if plain.ServiceAccountName != "" || nodeIdentityOff(plain) {
+		t.Errorf("a Box with no identity: service account %q, variables %v", plain.ServiceAccountName, plain.Containers[0].Env)
+	}
+
+	box.Spec.ServiceAccountName = "store"
+	box.Spec.AWSDestinations = []string{"s3.eu-west-1.amazonaws.com/sessions"}
+	pod := reconciler.buildWorkload(box, "hash").template.Spec
+	if pod.ServiceAccountName != "store" || !nodeIdentityOff(pod) {
+		t.Errorf("service account %q, variables %v", pod.ServiceAccountName, pod.Containers[0].Env)
+	}
+	if pod.AutomountServiceAccountToken == nil || *pod.AutomountServiceAccountToken {
+		t.Error("the pod mounts the token of the service account")
 	}
 }

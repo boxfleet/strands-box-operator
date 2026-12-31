@@ -82,6 +82,26 @@ reaches it through the egress gateway. An entry has no credential field. The ope
 program or a grant in a trusted Box directory, and a Box without the field gets the same `box.toml`
 as before.
 
+`serviceAccountName` and `awsDestinations` give an agent access to AWS, such as an S3 bucket, and
+keep the AWS identity from the agent. The pod runs under the service account, and its token is
+still not mounted. A cloud identity that the cluster binds to the account, with IAM Roles for
+Service Accounts or EKS Pod Identity, reaches the Box process and not the sandbox. The operator
+writes the destinations as one `[egress.aws]` table of `box.toml` with `secret.ref = "aws://"`.
+Box then gives the agent placeholder AWS keys, signs each request to a destination again with the
+identity of the pod, and removes that identity from the reply. What follows from this:
+
+- A destination has the form `<service>.<region>.amazonaws.com`, with an optional path. Box signs
+  for no other form of host. So an S3 client uses path addressing, and
+  `s3.eu-west-1.amazonaws.com/my-bucket` signs for that one bucket.
+- A destination grants no access. A policy rule must permit the connection and the request.
+- A Box with destinations and no service account is refused. A pod whose account has no AWS
+  identity does not start: Box stops with `B0104`. The operator turns the instance metadata
+  service off for the Box process, so such a pod never signs as its node.
+- The operator refuses a grant of the agent or of a tool server that reaches `/var/run/secrets`
+  or `/run/secrets`, where the cluster puts the token of the identity.
+- Who can create a Box in a namespace can use each service account of that namespace, as with a
+  pod.
+
 `status` holds the phase, the workload reference, the digest of the wanted policy file, the digest
 the box loaded, and three conditions:
 
@@ -224,6 +244,11 @@ status:
   the pod of a Box whose controlling owner is the set, so a Box that someone labels by hand does
   not join the Service. A Service or a Box with the same name that the set does not own is left as
   it is, and the set reports `Ready=False`.
+- **Replicas share nothing.** Each agent has its own memory and its own storage, and no agent
+  knows what another one did. Agents that must continue each other's conversations keep them in a
+  store outside the set, and each one reads the store when a request starts. For a store in AWS,
+  give the template a `serviceAccountName` and `awsDestinations`:
+  `config/samples/strands_v1alpha1_boxset_shared_store.yaml` shows three agents on one S3 bucket.
 - **Ports.** For each port the operator writes one `[[agent.ingress]]` entry in `box.toml`, with
   `listen = "0.0.0.0:<port>"` and the same `workload_port`, and sets `ingress = true` in
   `[experimental-features]`. On Linux the agent has its own network namespace, so it listens on
@@ -615,6 +640,9 @@ The rights are coarse: a person who can `patch` the Fleet policy can use every c
 
 - **The agent cannot change its policy.** The policy file, `box.toml` and the Box state are in
   directories that no grant can reach. The pod has no service account token.
+- **The agent does not hold the AWS identity of its pod.** With `awsDestinations`, the Box process
+  signs and the agent gets placeholder keys. Each process of the box can use the route, so an
+  agent that must not reach a bucket belongs in a Box without that destination.
 - **The agent's team cannot weaken a guard.** A guard reaches a Box whatever its `policyRef`
   says. The operator creates no role that lets an agent's service account read `boxpolicies`.
 - **A guard cannot widen an agent's policy.** A guard with a `permit` rule is left out. The check

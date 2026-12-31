@@ -69,6 +69,20 @@ spec:
                   and waits until it is ready. With ports, the operator also makes a Service with the name of
                   the set, which sends one caller to the same agent each time.
                 properties:
+                  awsDestinations:
+                    description: |-
+                      awsDestinations names the AWS hosts that Box signs the agent's requests for, each in the form
+                      <service>.<region>.amazonaws.com, with an optional path: s3.eu-west-1.amazonaws.com/my-bucket
+                      signs for one bucket only. Box signs for no other form of host, so an S3 client must use path
+                      addressing. Box signs with the AWS identity of serviceAccountName. The agent holds placeholder
+                      keys only, and a policy rule must still permit each request.
+                    items:
+                      maxLength: 512
+                      pattern: ^[a-z0-9-]+(\.[a-z0-9-]+)?\.amazonaws\.com(\.cn)?(/[A-Za-z0-9._~-]+)*$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
                   command:
                     description: command starts the agent inside the sandbox. The
                       operator keeps it out of the pod spec.
@@ -288,6 +302,12 @@ spec:
                           More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                         type: object
                     type: object
+                  serviceAccountName:
+                    description: |-
+                      serviceAccountName is the service account of the pod. Its token is not mounted. A cloud
+                      identity bound to it, such as an IAM role on EKS, reaches Box and not the agent.
+                    maxLength: 253
+                    type: string
                   state:
                     description: state stores the box's own data. The agent cannot
                       reach it.
@@ -458,6 +478,11 @@ spec:
                 - command
                 - image
                 type: object
+                x-kubernetes-validations:
+                - message: 'awsDestinations needs serviceAccountName: without it Box
+                    has no AWS identity to sign with'
+                  rule: '!has(self.awsDestinations) || size(self.awsDestinations)
+                    == 0 || has(self.serviceAccountName)'
             required:
             - template
             type: object

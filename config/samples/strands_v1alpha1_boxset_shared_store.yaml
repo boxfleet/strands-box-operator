@@ -1,0 +1,94 @@
+# Three equal agents that share one S3 bucket. The replicas of a set share no memory, so each one
+# reads the count from the bucket, adds one and writes it back. Call the set a few times and the
+# count goes up, whichever replica answers:
+#   curl http://counter.agents:8080/
+#
+# Before you apply it:
+#   1. Replace my-bucket and eu-west-1, here and in the policy.
+#   2. Give the service account an AWS identity that can read and write the bucket, with IAM Roles
+#      for Service Accounts or EKS Pod Identity. Without one, Box does not start the agent.
+#
+# Box signs the requests to the bucket with that identity. The agent holds placeholder keys only.
+# Box signs for s3.<region>.amazonaws.com/<bucket> and not for <bucket>.s3.<region>.amazonaws.com,
+# so an S3 client must use path addressing.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: counter-store
+  namespace: agents
+---
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxPolicy
+metadata:
+  name: counter-store
+spec:
+  policy: |
+    @id("counter_programs")
+    permit (principal, action == Box::Action::"shell:exec", resource);
+
+    @id("counter_store_connect")
+    permit (principal, action == Box::Action::"net:connect", resource)
+    when { context.input.host == "s3.eu-west-1.amazonaws.com" };
+
+    @id("counter_store_requests")
+    permit (principal, action == Box::Action::"http:request", resource)
+    when { context.input.host == "s3.eu-west-1.amazonaws.com" };
+---
+apiVersion: box.strandsagents.com/v1alpha1
+kind: BoxSet
+metadata:
+  name: counter
+  namespace: agents
+spec:
+  replicas: 3
+  template:
+    image: amazonlinux:2023
+    serviceAccountName: counter-store
+    awsDestinations:
+      - s3.eu-west-1.amazonaws.com/my-bucket
+    policyRef:
+      name: counter-store
+    ports:
+      - name: http
+        port: 8080
+    command:
+      - /usr/bin/python3.9
+      - -c
+      - |
+        import http.server, os, socket, subprocess
+
+        OBJECT = "https://s3.eu-west-1.amazonaws.com/my-bucket/count.txt"
+        KEYS = os.environ["AWS_ACCESS_KEY_ID"] + ":" + os.environ["AWS_SECRET_ACCESS_KEY"]
+
+        def s3(*arguments):
+            command = ["/usr/bin/curl", "-s", "-f", "--aws-sigv4", "aws:amz:eu-west-1:s3", "--user", KEYS]
+            return subprocess.run(command + list(arguments), capture_output=True, text=True)
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                stored = s3(OBJECT).stdout.strip()
+                count = int(stored) + 1 if stored.isdigit() else 1
+                s3("-X", "PUT", "--data", str(count), OBJECT)
+                body = (socket.gethostname() + " count " + str(count) + "\n").encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        http.server.HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    filesystem:
+      read:
+        - /usr/lib64
+        - /usr/lib/python3.9
+      exec:
+        - /usr/bin/python3.9
+        - /usr/lib64/python3.9/lib-dynload
+        - /usr/bin/curl
+    state:
+      ephemeral: true
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi

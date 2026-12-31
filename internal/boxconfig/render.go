@@ -136,7 +136,28 @@ type config struct {
 	Agent        agentTable                `toml:"agent"`
 	Telemetry    map[string]telemetryTable `toml:"telemetry,omitempty"`
 	MCP          map[string]mcpTable       `toml:"mcp,omitempty"`
+	Egress       map[string]egressTable    `toml:"egress,omitempty"`
 }
+
+type egressTable struct {
+	Destinations []string    `toml:"destinations"`
+	Secret       secretTable `toml:"secret"`
+}
+
+type secretTable struct {
+	Ref string `toml:"ref"`
+}
+
+const (
+	awsRoute = "aws"
+	// A bare aws:// signs with the default credential chain of the pod, which is the identity of
+	// its service account.
+	awsIdentity = "aws://"
+)
+
+// IdentityDirs hold the token of a pod's cloud identity. An agent that reads one can take the
+// identity for itself, around Box.
+var IdentityDirs = []string{"/var/run/secrets", "/run/secrets"}
 
 type mcpTable struct {
 	Type         string              `toml:"type"`
@@ -201,6 +222,14 @@ func Render(box *boxv1alpha1.Box, telemetry TelemetryTargets) (string, error) {
 	if err := checkGrants(spec.Filesystem); err != nil {
 		return "", err
 	}
+	if len(spec.AWSDestinations) > 0 {
+		if spec.ServiceAccountName == "" {
+			return "", fmt.Errorf("awsDestinations: serviceAccountName is empty, so Box has no AWS identity to sign with")
+		}
+		if err := checkIdentityGrants(spec); err != nil {
+			return "", err
+		}
+	}
 	// Box passes the agent no variable of the pod, so the two that a shell needs are set here.
 	agent := agentTable{Command: spec.Command, Workspace: WorkspaceDir,
 		Env: map[string]string{"HOME": HomeDir, "PATH": "/usr/local/bin:/usr/bin:/bin"}}
@@ -239,6 +268,10 @@ func Render(box *boxv1alpha1.Box, telemetry TelemetryTargets) (string, error) {
 		file.Experimental = map[string]bool{"ingress": true}
 	}
 	file.Agent = agent
+	if len(spec.AWSDestinations) > 0 {
+		file.Egress = map[string]egressTable{awsRoute: {
+			Destinations: spec.AWSDestinations, Secret: secretTable{Ref: awsIdentity}}}
+	}
 	mcp, err := toolServers(spec.ToolServers)
 	if err != nil {
 		return "", err
@@ -317,12 +350,41 @@ func checkGrants(fs boxv1alpha1.FilesystemSpec) error {
 	return nil
 }
 
+// checkIdentityGrants refuses a grant of the agent or of a tool server that reaches the token of
+// the pod's cloud identity.
+func checkIdentityGrants(spec *boxv1alpha1.BoxSpec) error {
+	grants := map[string][]boxv1alpha1.AbsolutePath{
+		"filesystem.read": spec.Filesystem.Read, "filesystem.write": spec.Filesystem.Write,
+		"filesystem.exec": spec.Filesystem.Exec,
+	}
+	for _, server := range spec.ToolServers {
+		if server.Stdio != nil {
+			field := fmt.Sprintf("toolServers[%s].stdio.filesystem.", server.Name)
+			grants[field+"read"], grants[field+"write"] = server.Stdio.Filesystem.Read, server.Stdio.Filesystem.Write
+		}
+	}
+	for list, granted := range grants {
+		for _, p := range granted {
+			for _, dir := range IdentityDirs {
+				if reaches(string(p), dir) {
+					return fmt.Errorf("%s: path %q reaches %s, which holds the AWS identity that awsDestinations keeps from the agent", list, p, dir)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func reaches(p, dir string) bool {
+	return p == "/" || p == dir || strings.HasPrefix(p, dir+"/") || strings.HasPrefix(dir, p+"/")
+}
+
 func checkGrant(p string) error {
 	if !path.IsAbs(p) || path.Clean(p) != p {
 		return fmt.Errorf("path %q is not a clean absolute path", p)
 	}
 	for _, trusted := range trustedDirs {
-		if p == "/" || p == trusted || strings.HasPrefix(p, trusted+"/") || strings.HasPrefix(trusted, p+"/") {
+		if reaches(p, trusted) {
 			return fmt.Errorf("path %q reaches %s, which holds trusted Box state", p, trusted)
 		}
 	}

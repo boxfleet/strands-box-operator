@@ -178,6 +178,7 @@ type ToolServer struct {
 }
 
 // BoxSpec is one agent.
+// +kubebuilder:validation:XValidation:rule="!has(self.awsDestinations) || size(self.awsDestinations) == 0 || has(self.serviceAccountName)",message="awsDestinations needs serviceAccountName: without it Box has no AWS identity to sign with"
 type BoxSpec struct {
 	// image holds the agent. It needs no Box binary: the operator adds Box to the pod.
 	// +kubebuilder:validation:MinLength=1
@@ -229,6 +230,24 @@ type BoxSpec struct {
 	// +kubebuilder:validation:MaxItems=16
 	// +optional
 	ToolServers []ToolServer `json:"toolServers,omitempty"`
+
+	// serviceAccountName is the service account of the pod. Its token is not mounted. A cloud
+	// identity bound to it, such as an IAM role on EKS, reaches Box and not the agent.
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	ServiceAccountName string `json:"serviceAccountName,omitempty"`
+
+	// awsDestinations names the AWS hosts that Box signs the agent's requests for, each in the form
+	// <service>.<region>.amazonaws.com, with an optional path: s3.eu-west-1.amazonaws.com/my-bucket
+	// signs for one bucket only. Box signs for no other form of host, so an S3 client must use path
+	// addressing. Box signs with the AWS identity of serviceAccountName. The agent holds placeholder
+	// keys only, and a policy rule must still permit each request.
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9-]+(\.[a-z0-9-]+)?\.amazonaws\.com(\.cn)?(/[A-Za-z0-9._~-]+)*$`
+	// +kubebuilder:validation:items:MaxLength=512
+	// +optional
+	AWSDestinations []string `json:"awsDestinations,omitempty"`
 
 	// state stores the box's own data. The agent cannot reach it.
 	// +optional

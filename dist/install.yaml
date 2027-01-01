@@ -19,6 +19,8 @@ spec:
     kind: Box
     listKind: BoxList
     plural: boxes
+    shortNames:
+    - bx
     singular: box
   scope: Namespaced
   versions:
@@ -1713,6 +1715,8 @@ spec:
     kind: BoxTest
     listKind: BoxTestList
     plural: boxtests
+    shortNames:
+    - bxt
     singular: boxtest
   scope: Namespaced
   versions:

@@ -11,6 +11,8 @@ spec:
     kind: Box
     listKind: BoxList
     plural: boxes
+    shortNames:
+    - bx
     singular: box
   scope: Namespaced
   versions:

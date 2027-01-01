@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/discovery"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	boxv1alpha1 "github.com/strands-agents/box/operator/api/v1alpha1"
@@ -563,5 +564,23 @@ var _ = Describe("BoxPolicy controller", func() {
 		Expect(policy.GetAnnotations()).To(Equal(written.GetAnnotations()))
 		Expect(policy.GetFinalizers()).To(BeEmpty())
 		Expect(policy.GetGeneration()).To(Equal(int64(1)))
+	})
+})
+
+var _ = Describe("Short names", func() {
+	It("lets kubectl find the Box kinds by a short name", func() {
+		dc, err := discovery.NewDiscoveryClientForConfig(cfg)
+		Expect(err).NotTo(HaveOccurred())
+		served, err := dc.ServerResourcesForGroupVersion(boxv1alpha1.GroupVersion.String())
+		Expect(err).NotTo(HaveOccurred())
+		shortNames := map[string][]string{}
+		for _, resource := range served.APIResources {
+			shortNames[resource.Name] = resource.ShortNames
+		}
+
+		Expect(shortNames).To(HaveKeyWithValue("boxes", []string{"bx"}))
+		Expect(shortNames).To(HaveKeyWithValue("boxtests", []string{"bxt"}))
+		Expect(shortNames).To(HaveKeyWithValue("boxpolicies", []string{"bxp"}))
+		Expect(shortNames).To(HaveKeyWithValue("boxreports", []string{"bxr"}))
 	})
 })

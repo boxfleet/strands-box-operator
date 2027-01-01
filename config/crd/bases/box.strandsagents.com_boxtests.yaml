@@ -11,6 +11,8 @@ spec:
     kind: BoxTest
     listKind: BoxTestList
     plural: boxtests
+    shortNames:
+    - bxt
     singular: boxtest
   scope: Namespaced
   versions:
